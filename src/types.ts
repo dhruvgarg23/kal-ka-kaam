@@ -1,0 +1,104 @@
+import type { Plan } from './agent/schema.ts';
+
+export type TaskStatus =
+  | 'captured'
+  | 'understood'
+  | 'planned'
+  | 'needs_clarification'
+  | 'ready'
+  | 'done'
+  | 'failed';
+
+export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
+export type JobKind = 'plan';
+export type InputKind = 'text' | 'voice' | 'image' | 'pdf';
+
+export interface Workspace {
+  id: string;
+  email: string | null;
+  phone: string | null;
+  defaultLanguage: string;
+  timezone: string;
+  createdAt: string;
+}
+
+export interface InputRecord {
+  id: string;
+  workspaceId: string;
+  kind: InputKind;
+  rawText: string | null;
+  language: string | null;
+  createdAt: string;
+}
+
+export interface JobRecord {
+  id: string;
+  workspaceId: string;
+  kind: JobKind;
+  refId: string;
+  status: JobStatus;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EventRecord {
+  id: number;
+  jobId: string | null;
+  taskId: string | null;
+  workspaceId: string;
+  type: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface TaskRecord {
+  id: string;
+  workspaceId: string;
+  inputId: string | null;
+  title: string;
+  category: string;
+  language: string;
+  deadlineIso: string | null;
+  deadlineSource: string;
+  deadlineConfidence: number;
+  amountRupees: number | null;
+  vendor: string | null;
+  whyItMatters: string;
+  status: TaskStatus;
+  degraded: boolean;
+  plan: Plan | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
+export interface StepRecord {
+  id: string;
+  taskId: string;
+  position: number;
+  title: string;
+  kind: string;
+  estimateMin: number;
+  dueInHours: number;
+  status: 'todo' | 'doing' | 'done' | 'skipped';
+}
+
+export interface DraftRecord {
+  id: string;
+  taskId: string;
+  kind: string;
+  recipient: string;
+  subject: string;
+  body: string;
+  language: string;
+  version: number;
+  createdAt: string;
+}
+
+export interface TaskDetail {
+  task: TaskRecord;
+  steps: StepRecord[];
+  drafts: DraftRecord[];
+  events: EventRecord[];
+}

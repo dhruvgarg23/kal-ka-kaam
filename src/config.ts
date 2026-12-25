@@ -1,0 +1,91 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+export const PUBLIC_DIR = join(ROOT, 'public');
+
+export const LANGUAGES = [
+  'hi-IN',
+  'bn-IN',
+  'ta-IN',
+  'te-IN',
+  'gu-IN',
+  'kn-IN',
+  'ml-IN',
+  'mr-IN',
+  'pa-IN',
+  'od-IN',
+  'en-IN',
+] as const;
+
+export type LanguageCode = (typeof LANGUAGES)[number];
+
+export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
+export const COOKIE_NAME = 'kk_sid';
+export const MAX_TEXT_CHARS = 4000;
+export const DEFAULT_CHAT_MODEL = 'sarvam-105b';
+
+export function loadDotEnv(path = join(ROOT, '.env')): void {
+  if (!existsSync(path)) return;
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch {
+    return;
+  }
+  for (const line of text.split(/\r?\n/)) {
+    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (!match) continue;
+    let value = match[2] ?? '';
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    const name = match[1] ?? '';
+    if (name && !(name in process.env)) process.env[name] = value;
+  }
+}
+
+export type ReasoningEffort = 'low' | 'medium' | 'high' | null;
+
+export interface AppConfig {
+  port: number;
+  host: string;
+  sarvamApiKey: string;
+  sarvamBaseUrl: string;
+  chatModel: string;
+  reasoningEffort: ReasoningEffort;
+  temperature: number;
+  dbPath: string;
+  nodeEnv: string;
+  cookieSecure: boolean;
+}
+
+function parseReasoning(value: string | undefined): ReasoningEffort {
+  if (!value) return 'low';
+  const v = value.trim().toLowerCase();
+  if (v === 'off' || v === 'none' || v === 'null' || v === 'false') return null;
+  if (v === 'low' || v === 'medium' || v === 'high') return v;
+  return 'low';
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const nodeEnv = env.NODE_ENV ?? 'development';
+  const port = Number.parseInt(env.PORT ?? '3000', 10);
+  const temperature = Number.parseFloat(env.SARVAM_TEMPERATURE ?? '0.2');
+  return {
+    port: Number.isFinite(port) ? port : 3000,
+    host: env.HOST ?? '127.0.0.1',
+    sarvamApiKey: (env.SARVAM_API_KEY ?? env.SARVAM_API_SUBSCRIPTION_KEY ?? '').trim(),
+    sarvamBaseUrl: (env.SARVAM_BASE_URL ?? 'https://api.sarvam.ai').replace(/\/+$/, ''),
+    chatModel: env.SARVAM_CHAT_MODEL ?? DEFAULT_CHAT_MODEL,
+    reasoningEffort: parseReasoning(env.SARVAM_REASONING_EFFORT),
+    temperature: Number.isFinite(temperature) ? temperature : 0.2,
+    dbPath: env.DATABASE_PATH ?? join(ROOT, 'data', 'kk.db'),
+    nodeEnv,
+    cookieSecure: env.COOKIE_SECURE === 'true' || (nodeEnv === 'production' && env.COOKIE_SECURE !== 'false'),
+  };
+}

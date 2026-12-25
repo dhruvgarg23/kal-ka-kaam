@@ -1,0 +1,596 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { DEFAULT_TIMEZONE } from './config.ts';
+import type { Plan } from './agent/schema.ts';
+import type {
+  DraftRecord,
+  EventRecord,
+  InputKind,
+  InputRecord,
+  JobKind,
+  JobRecord,
+  JobStatus,
+  StepRecord,
+  TaskDetail,
+  TaskRecord,
+  TaskStatus,
+  Workspace,
+} from './types.ts';
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS workspaces (
+  id TEXT PRIMARY KEY,
+  email TEXT,
+  phone TEXT,
+  default_language TEXT NOT NULL DEFAULT 'auto',
+  timezone TEXT NOT NULL DEFAULT 'Asia/Kolkata',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS inputs (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  raw_text TEXT,
+  language TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS jobs (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  ref_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id TEXT,
+  task_id TEXT,
+  workspace_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_events_job ON events(job_id, id);
+CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id, id);
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  input_id TEXT,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'other',
+  language TEXT NOT NULL DEFAULT 'en-IN',
+  deadline_iso TEXT,
+  deadline_source TEXT NOT NULL DEFAULT 'unknown',
+  deadline_confidence REAL NOT NULL DEFAULT 0,
+  amount_rupees REAL,
+  vendor TEXT,
+  why_it_matters TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'captured',
+  degraded INTEGER NOT NULL DEFAULT 0,
+  plan_json TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_workspace ON tasks(workspace_id, created_at);
+
+CREATE TABLE IF NOT EXISTS steps (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  estimate_min INTEGER NOT NULL,
+  due_in_hours REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'todo'
+);
+CREATE INDEX IF NOT EXISTS idx_steps_task ON steps(task_id, position);
+
+CREATE TABLE IF NOT EXISTS drafts (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  recipient TEXT NOT NULL DEFAULT '',
+  subject TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  language TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_drafts_task ON drafts(task_id);
+`;
+
+type Row = Record<string, unknown>;
+
+function str(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function strOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function numOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function mapWorkspace(row: Row): Workspace {
+  return {
+    id: str(row.id),
+    email: strOrNull(row.email),
+    phone: strOrNull(row.phone),
+    defaultLanguage: str(row.default_language) || 'auto',
+    timezone: str(row.timezone) || DEFAULT_TIMEZONE,
+    createdAt: str(row.created_at),
+  };
+}
+
+function mapInput(row: Row): InputRecord {
+  return {
+    id: str(row.id),
+    workspaceId: str(row.workspace_id),
+    kind: str(row.kind) as InputKind,
+    rawText: strOrNull(row.raw_text),
+    language: strOrNull(row.language),
+    createdAt: str(row.created_at),
+  };
+}
+
+function mapJob(row: Row): JobRecord {
+  return {
+    id: str(row.id),
+    workspaceId: str(row.workspace_id),
+    kind: str(row.kind) as JobKind,
+    refId: str(row.ref_id),
+    status: str(row.status) as JobStatus,
+    error: strOrNull(row.error),
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
+  };
+}
+
+function mapEvent(row: Row): EventRecord {
+  let payload: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(str(row.payload) || '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      payload = parsed as Record<string, unknown>;
+    }
+  } catch {
+    payload = {};
+  }
+  return {
+    id: Number(row.id),
+    jobId: strOrNull(row.job_id),
+    taskId: strOrNull(row.task_id),
+    workspaceId: str(row.workspace_id),
+    type: str(row.type),
+    payload,
+    createdAt: str(row.created_at),
+  };
+}
+
+function mapPlan(value: unknown): Plan | null {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === 'object' ? (parsed as Plan) : null;
+  } catch {
+    return null;
+  }
+}
+
+function mapTask(row: Row): TaskRecord {
+  return {
+    id: str(row.id),
+    workspaceId: str(row.workspace_id),
+    inputId: strOrNull(row.input_id),
+    title: str(row.title),
+    category: str(row.category) || 'other',
+    language: str(row.language) || 'en-IN',
+    deadlineIso: strOrNull(row.deadline_iso),
+    deadlineSource: str(row.deadline_source) || 'unknown',
+    deadlineConfidence: typeof row.deadline_confidence === 'number' ? row.deadline_confidence : 0,
+    amountRupees: numOrNull(row.amount_rupees),
+    vendor: strOrNull(row.vendor),
+    whyItMatters: str(row.why_it_matters),
+    status: str(row.status) as TaskStatus,
+    degraded: Number(row.degraded) === 1,
+    plan: mapPlan(row.plan_json),
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
+    completedAt: strOrNull(row.completed_at),
+  };
+}
+
+function mapStep(row: Row): StepRecord {
+  return {
+    id: str(row.id),
+    taskId: str(row.task_id),
+    position: typeof row.position === 'number' ? row.position : 0,
+    title: str(row.title),
+    kind: str(row.kind),
+    estimateMin: typeof row.estimate_min === 'number' ? row.estimate_min : 0,
+    dueInHours: typeof row.due_in_hours === 'number' ? row.due_in_hours : 0,
+    status: str(row.status) as StepRecord['status'],
+  };
+}
+
+function mapDraft(row: Row): DraftRecord {
+  return {
+    id: str(row.id),
+    taskId: str(row.task_id),
+    kind: str(row.kind),
+    recipient: str(row.recipient),
+    subject: str(row.subject),
+    body: str(row.body),
+    language: str(row.language),
+    version: typeof row.version === 'number' ? row.version : 1,
+    createdAt: str(row.created_at),
+  };
+}
+
+export interface CreateWorkspaceInput {
+  email?: string | null;
+  phone?: string | null;
+  defaultLanguage?: string;
+  timezone?: string;
+}
+
+export interface UpdateWorkspacePatch {
+  email?: string | null;
+  phone?: string | null;
+  defaultLanguage?: string;
+  timezone?: string;
+}
+
+export interface TaskPatch {
+  title?: string;
+  status?: TaskStatus;
+  completedAt?: string | null;
+}
+
+export interface ReplacePlanInput {
+  plan: Plan;
+  status: Extract<TaskStatus, 'ready' | 'needs_clarification'>;
+  degraded: boolean;
+}
+
+export class Store {
+  private readonly db: DatabaseSync;
+
+  constructor(path: string) {
+    if (path !== ':memory:') {
+      mkdirSync(dirname(path), { recursive: true });
+    }
+    this.db = new DatabaseSync(path);
+    if (path !== ':memory:') {
+      this.db.exec('PRAGMA journal_mode = WAL;');
+    }
+    this.db.exec('PRAGMA foreign_keys = ON;');
+    this.db.exec(SCHEMA);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  ping(): boolean {
+    try {
+      this.db.prepare('SELECT 1 AS ok').get();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // ---- workspaces ---------------------------------------------------------
+
+  createWorkspace(input: CreateWorkspaceInput = {}): Workspace {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO workspaces (id, email, phone, default_language, timezone, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.email ?? null,
+        input.phone ?? null,
+        input.defaultLanguage ?? 'auto',
+        input.timezone ?? DEFAULT_TIMEZONE,
+        now,
+      );
+    return this.getWorkspace(id) as Workspace;
+  }
+
+  getWorkspace(id: string): Workspace | null {
+    const row = this.db.prepare('SELECT * FROM workspaces WHERE id = ?').get(id) as Row | undefined;
+    return row ? mapWorkspace(row) : null;
+  }
+
+  updateWorkspace(id: string, patch: UpdateWorkspacePatch): Workspace | null {
+    const sets: string[] = [];
+    const values: Array<string | null> = [];
+    if (patch.email !== undefined) {
+      sets.push('email = ?');
+      values.push(patch.email);
+    }
+    if (patch.phone !== undefined) {
+      sets.push('phone = ?');
+      values.push(patch.phone);
+    }
+    if (patch.defaultLanguage !== undefined) {
+      sets.push('default_language = ?');
+      values.push(patch.defaultLanguage);
+    }
+    if (patch.timezone !== undefined) {
+      sets.push('timezone = ?');
+      values.push(patch.timezone);
+    }
+    if (sets.length > 0) {
+      this.db.prepare(`UPDATE workspaces SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
+    }
+    return this.getWorkspace(id);
+  }
+
+  // ---- inputs & jobs ------------------------------------------------------
+
+  createInput(input: {
+    workspaceId: string;
+    kind: InputKind;
+    rawText?: string | null;
+    language?: string | null;
+  }): InputRecord {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO inputs (id, workspace_id, kind, raw_text, language, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, input.workspaceId, input.kind, input.rawText ?? null, input.language ?? null, now);
+    return this.getInput(id) as InputRecord;
+  }
+
+  getInput(id: string): InputRecord | null {
+    const row = this.db.prepare('SELECT * FROM inputs WHERE id = ?').get(id) as Row | undefined;
+    return row ? mapInput(row) : null;
+  }
+
+  createJob(input: { workspaceId: string; kind: JobKind; refId: string }): JobRecord {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO jobs (id, workspace_id, kind, ref_id, status, error, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'queued', NULL, ?, ?)`,
+      )
+      .run(id, input.workspaceId, input.kind, input.refId, now, now);
+    return this.getJob(id) as JobRecord;
+  }
+
+  getJob(id: string): JobRecord | null {
+    const row = this.db.prepare('SELECT * FROM jobs WHERE id = ?').get(id) as Row | undefined;
+    return row ? mapJob(row) : null;
+  }
+
+  updateJob(id: string, patch: { status?: JobStatus; error?: string | null }): JobRecord | null {
+    const sets: string[] = [];
+    const values: Array<string | null> = [];
+    if (patch.status !== undefined) {
+      sets.push('status = ?');
+      values.push(patch.status);
+    }
+    if (patch.error !== undefined) {
+      sets.push('error = ?');
+      values.push(patch.error);
+    }
+    sets.push('updated_at = ?');
+    values.push(new Date().toISOString());
+    this.db.prepare(`UPDATE jobs SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
+    return this.getJob(id);
+  }
+
+  // ---- events -------------------------------------------------------------
+
+  addEvent(input: {
+    jobId?: string | null;
+    taskId?: string | null;
+    workspaceId: string;
+    type: string;
+    payload?: Record<string, unknown>;
+  }): EventRecord {
+    const now = new Date().toISOString();
+    const result = this.db
+      .prepare(
+        `INSERT INTO events (job_id, task_id, workspace_id, type, payload, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.jobId ?? null,
+        input.taskId ?? null,
+        input.workspaceId,
+        input.type,
+        JSON.stringify(input.payload ?? {}),
+        now,
+      );
+    const id = Number(result.lastInsertRowid);
+    const row = this.db.prepare('SELECT * FROM events WHERE id = ?').get(id) as Row;
+    return mapEvent(row);
+  }
+
+  listEventsSince(jobId: string, afterId = 0): EventRecord[] {
+    const rows = this.db
+      .prepare('SELECT * FROM events WHERE job_id = ? AND id > ? ORDER BY id ASC')
+      .all(jobId, afterId) as Row[];
+    return rows.map(mapEvent);
+  }
+
+  listTaskEvents(taskId: string): EventRecord[] {
+    const rows = this.db
+      .prepare('SELECT * FROM events WHERE task_id = ? ORDER BY id ASC')
+      .all(taskId) as Row[];
+    return rows.map(mapEvent);
+  }
+
+  // ---- tasks --------------------------------------------------------------
+
+  createTask(input: { workspaceId: string; inputId?: string | null; title: string }): TaskRecord {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO tasks (id, workspace_id, input_id, title, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'captured', ?, ?)`,
+      )
+      .run(id, input.workspaceId, input.inputId ?? null, input.title, now, now);
+    return this.getTask(id) as TaskRecord;
+  }
+
+  getTask(id: string): TaskRecord | null {
+    const row = this.db.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as Row | undefined;
+    return row ? mapTask(row) : null;
+  }
+
+  listTasks(workspaceId: string): TaskRecord[] {
+    const rows = this.db
+      .prepare('SELECT * FROM tasks WHERE workspace_id = ? ORDER BY created_at DESC')
+      .all(workspaceId) as Row[];
+    return rows.map(mapTask);
+  }
+
+  updateTask(id: string, patch: TaskPatch): TaskRecord | null {
+    const sets: string[] = [];
+    const values: Array<string | null> = [];
+    if (patch.title !== undefined) {
+      sets.push('title = ?');
+      values.push(patch.title);
+    }
+    if (patch.status !== undefined) {
+      sets.push('status = ?');
+      values.push(patch.status);
+    }
+    if (patch.completedAt !== undefined) {
+      sets.push('completed_at = ?');
+      values.push(patch.completedAt);
+    }
+    sets.push('updated_at = ?');
+    values.push(new Date().toISOString());
+    this.db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
+    return this.getTask(id);
+  }
+
+  listSteps(taskId: string): StepRecord[] {
+    const rows = this.db
+      .prepare('SELECT * FROM steps WHERE task_id = ? ORDER BY position ASC')
+      .all(taskId) as Row[];
+    return rows.map(mapStep);
+  }
+
+  listDrafts(taskId: string): DraftRecord[] {
+    const rows = this.db
+      .prepare('SELECT * FROM drafts WHERE task_id = ? ORDER BY created_at ASC')
+      .all(taskId) as Row[];
+    return rows.map(mapDraft);
+  }
+
+  /**
+   * Persist a normalized plan (task fields + steps + drafts) atomically.
+   */
+  replacePlan(taskId: string, input: ReplacePlanInput): TaskRecord | null {
+    const { plan, status, degraded } = input;
+    const now = new Date().toISOString();
+    this.db.exec('BEGIN');
+    try {
+      this.db
+        .prepare(
+          `UPDATE tasks SET
+             title = ?, category = ?, language = ?,
+             deadline_iso = ?, deadline_source = ?, deadline_confidence = ?,
+             amount_rupees = ?, vendor = ?, why_it_matters = ?,
+             status = ?, degraded = ?, plan_json = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          plan.title,
+          plan.category,
+          plan.language,
+          plan.deadline_iso || null,
+          plan.deadline_source,
+          plan.deadline_confidence,
+          plan.amount_rupees > 0 ? plan.amount_rupees : null,
+          plan.vendor || null,
+          plan.why_it_matters,
+          status,
+          degraded ? 1 : 0,
+          JSON.stringify(plan),
+          now,
+          taskId,
+        );
+
+      this.db.prepare('DELETE FROM steps WHERE task_id = ?').run(taskId);
+      this.db.prepare('DELETE FROM drafts WHERE task_id = ?').run(taskId);
+
+      const insertStep = this.db.prepare(
+        `INSERT INTO steps (id, task_id, position, title, kind, estimate_min, due_in_hours, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'todo')`,
+      );
+      plan.steps.forEach((step, index) => {
+        insertStep.run(
+          randomUUID(),
+          taskId,
+          index,
+          step.title,
+          step.kind,
+          step.estimate_min,
+          step.due_in_hours,
+        );
+      });
+
+      const insertDraft = this.db.prepare(
+        `INSERT INTO drafts (id, task_id, kind, recipient, subject, body, language, version, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      );
+      for (const draft of plan.drafts) {
+        insertDraft.run(
+          randomUUID(),
+          taskId,
+          draft.kind,
+          draft.recipient,
+          draft.subject,
+          draft.body,
+          draft.language,
+          now,
+        );
+      }
+
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+    return this.getTask(taskId);
+  }
+
+  getTaskDetail(taskId: string, workspaceId: string): TaskDetail | null {
+    const task = this.getTask(taskId);
+    if (!task || task.workspaceId !== workspaceId) return null;
+    return {
+      task,
+      steps: this.listSteps(taskId),
+      drafts: this.listDrafts(taskId),
+      events: this.listTaskEvents(taskId),
+    };
+  }
+}

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Kal Ka Kaam — a multilingual agent that turns everyday chores into done work. Sarvam Year-End Hackathon, Track 5." />
+    <title>Kal Ka Kaam — chores in, done out</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap top-row">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">क</span>
+          <div>
+            <h1>Kal Ka Kaam</h1>
+            <p class="tag">Chores in. Done out.</p>
+          </div>
+        </div>
+        <span class="pill">Sarvam Year-End Hackathon · Track 5</span>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="card capture" aria-labelledby="capture-title">
+        <h2 id="capture-title">What are you putting off?</h2>
+        <p class="lede">
+          Type it the way you'd say it — Hinglish is fine. You'll get a plan, a two-minute starter step and a ready draft.
+        </p>
+        <form id="capture-form">
+          <label class="sr-only" for="input-text">Your task</label>
+          <textarea
+            id="input-text"
+            name="text"
+            rows="3"
+            maxlength="4000"
+            placeholder="e.g. Mujhe LIC premium agle hafte tak renew karna hai..."
+            required
+          ></textarea>
+          <div class="row between wrap-row">
+            <div class="samples" id="samples" aria-label="Try a sample"></div>
+            <span class="count" id="char-count">0 / 4000</span>
+          </div>
+          <div class="row between wrap-row">
+            <span class="hint" id="input-hint">Day 1: text input. Voice notes, bill photos and PDFs arrive next.</span>
+            <button type="submit" class="primary" id="submit-btn">Plan it →</button>
+          </div>
+        </form>
+        <div class="alert" id="error-box" role="alert" hidden></div>
+      </section>
+
+      <section class="progress" id="progress" aria-label="Progress" hidden>
+        <ol id="stepper">
+          <li data-stage="captured"><span class="dot" aria-hidden="true"></span>Captured</li>
+          <li data-stage="understood"><span class="dot" aria-hidden="true"></span>Understood</li>
+          <li data-stage="planned"><span class="dot" aria-hidden="true"></span>Planned</li>
+          <li data-stage="ready"><span class="dot" aria-hidden="true"></span>Ready</li>
+        </ol>
+      </section>
+
+      <section id="task-panel" aria-live="polite" hidden></section>
+
+      <section class="card recent" id="recent" hidden>
+        <h2>Earlier tasks</h2>
+        <ul id="recent-list"></ul>
+      </section>
+    </main>
+
+    <footer class="wrap footer">
+      <p>Kal Ka Kaam · built with Sarvam 105B · the agent prepares, you press send.</p>
+    </footer>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>
