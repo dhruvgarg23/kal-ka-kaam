@@ -22,31 +22,141 @@
     </header>
 
     <main class="wrap">
-      <section class="card capture" aria-labelledby="capture-title">
+      <section class="card capture" id="capture-card" aria-labelledby="capture-title">
         <h2 id="capture-title">What are you putting off?</h2>
         <p class="lede">
-          Type it the way you'd say it — Hinglish is fine. You'll get a plan, a two-minute starter step and a ready draft.
+          Type it, drop a bill photo or PDF, or record a voice note — Hinglish is fine. You'll get a plan, a two-minute starter step and a ready draft.
         </p>
-        <form id="capture-form">
-          <label class="sr-only" for="input-text">Your task</label>
-          <textarea
-            id="input-text"
-            name="text"
-            rows="3"
-            maxlength="4000"
-            placeholder="e.g. Mujhe LIC premium agle hafte tak renew karna hai..."
-            required
-          ></textarea>
-          <div class="row between wrap-row">
-            <div class="samples" id="samples" aria-label="Try a sample"></div>
-            <span class="count" id="char-count">0 / 4000</span>
+
+        <div class="mode-tabs" role="tablist" aria-label="How do you want to add your chore?">
+          <button type="button" class="mode-tab is-active" id="tab-text" role="tab" aria-selected="true" aria-controls="panel-text" data-mode="text" tabindex="0">
+            <svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16v4z M13.5 6.5l4 4" /></svg>
+            <span>Type</span>
+          </button>
+          <button type="button" class="mode-tab" id="tab-file" role="tab" aria-selected="false" aria-controls="panel-file" data-mode="file" tabindex="-1">
+            <svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v14H4z M4 16l4.5-4.5 4 4 2.5-2.5L20 18 M9 9.5h.01" /></svg>
+            <span>Photo / PDF</span>
+          </button>
+          <button type="button" class="mode-tab" id="tab-voice" role="tab" aria-selected="false" aria-controls="panel-voice" data-mode="voice" tabindex="-1">
+            <svg class="tab-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3 M8 21h8" /></svg>
+            <span>Voice note</span>
+          </button>
+        </div>
+
+        <form id="capture-form" novalidate>
+          <!-- Type -->
+          <div class="mode-panel" id="panel-text" role="tabpanel" aria-labelledby="tab-text" data-panel="text">
+            <label class="sr-only" for="input-text">Your task</label>
+            <textarea
+              id="input-text"
+              name="text"
+              rows="3"
+              maxlength="4000"
+              placeholder="e.g. Mujhe LIC premium agle hafte tak renew karna hai..."
+              required
+            ></textarea>
+            <div class="row between wrap-row field-meta">
+              <span class="hint" id="input-hint">Day 2: type it, upload a bill photo/PDF, or record a voice note. Hinglish is fine.</span>
+              <span class="count" id="char-count">0 / 4000</span>
+            </div>
+            <div class="panel-actions">
+              <span class="hint panel-note">Works for bills, forms, messages, bookings — anything you've been putting off.</span>
+              <button type="submit" class="primary" id="submit-btn" data-submit="text">Plan it →</button>
+            </div>
           </div>
-          <div class="row between wrap-row">
-            <span class="hint" id="input-hint">Day 1: text input. Voice notes, bill photos and PDFs arrive next.</span>
-            <button type="submit" class="primary" id="submit-btn">Plan it →</button>
+
+          <!-- Photo / PDF -->
+          <div class="mode-panel" id="panel-file" role="tabpanel" aria-labelledby="tab-file" data-panel="file" hidden>
+            <label class="dropzone" id="dropzone" for="file-input">
+              <input
+                type="file"
+                id="file-input"
+                class="sr-only"
+                accept="image/png,image/jpeg,image/tiff,application/pdf,.png,.jpg,.jpeg,.tif,.tiff,.pdf"
+                aria-describedby="file-hint"
+              />
+              <span class="dropzone-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 16V4 M7 9l5-5 5 5 M4 20h16" /></svg>
+              </span>
+              <span class="dropzone-title">Drop a bill photo or PDF here</span>
+              <span class="dropzone-sub">or <strong>choose a file</strong> from your device</span>
+              <span class="dropzone-formats">PNG · JPEG · TIFF · PDF · up to 10 MB</span>
+            </label>
+
+            <div class="selection" id="file-selection" hidden>
+              <div class="selection-main">
+                <span class="selection-thumb" id="file-thumb" aria-hidden="true"></span>
+                <span class="selection-text">
+                  <span class="selection-name" id="file-name"></span>
+                  <span class="selection-meta" id="file-meta"></span>
+                </span>
+              </div>
+              <button type="button" class="icon-btn" id="file-remove" aria-label="Remove selected file">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12 M18 6L6 18" /></svg>
+              </button>
+            </div>
+
+            <div class="panel-actions">
+              <span class="hint panel-note" id="file-hint">We'll read the vendor, amount and due date, then plan the payment.</span>
+              <button type="submit" class="primary" id="file-submit-btn" data-submit="file">Plan this document →</button>
+            </div>
+          </div>
+
+          <!-- Voice note -->
+          <div class="mode-panel" id="panel-voice" role="tabpanel" aria-labelledby="tab-voice" data-panel="voice" hidden>
+            <div class="recorder" id="recorder">
+              <div class="recorder-row" id="recorder-row">
+                <button type="button" class="rec-btn" id="record-btn" aria-pressed="false">
+                  <span class="rec-dot" aria-hidden="true"></span>
+                  <span id="record-btn-label">Record voice note</span>
+                </button>
+                <span class="rec-timer" id="record-timer" role="timer" aria-live="off">00:00 / 00:30</span>
+              </div>
+              <div class="rec-meter" id="rec-meter" aria-hidden="true"><span class="rec-meter-fill" id="record-bar"></span></div>
+              <p class="hint rec-hint" id="record-hint">Tap record and speak naturally — up to 30 seconds. Hinglish is fine.</p>
+            </div>
+
+            <div class="voice-preview" id="voice-preview-wrap" hidden>
+              <div class="voice-preview-head">
+                <span class="selection-name" id="voice-preview-name"></span>
+                <span class="selection-meta" id="voice-preview-meta"></span>
+              </div>
+              <audio id="voice-preview" controls preload="metadata"></audio>
+            </div>
+
+            <div class="upload-fallback">
+              <label class="upload-link" for="audio-input">
+                <input type="file" id="audio-input" class="sr-only" accept="audio/*,.wav,.mp3,.m4a,.webm,.ogg,.oga,.opus,.aac" />
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 16V4 M7 9l5-5 5 5 M4 20h16" /></svg>
+                <span>Or upload an audio file</span>
+              </label>
+              <span class="hint upload-hint">WAV, MP3, M4A, WebM or OGG · up to 10 MB and 30 s</span>
+            </div>
+
+            <div class="panel-actions">
+              <span class="hint panel-note" id="voice-hint">We'll transcribe your voice note and turn it into a plan.</span>
+              <div class="actions-group">
+                <button type="button" class="ghost" id="voice-rerecord-btn" hidden>Re-record</button>
+                <button type="submit" class="primary" id="voice-submit-btn" data-submit="voice">Plan this voice note →</button>
+              </div>
+            </div>
           </div>
         </form>
-        <div class="alert" id="error-box" role="alert" hidden></div>
+
+        <div class="samples-wrap">
+          <div class="samples-head">
+            <span id="samples-title">Try a sample</span>
+            <span class="hint">One tap runs the whole demo.</span>
+          </div>
+          <div class="samples" id="samples" role="group" aria-labelledby="samples-title"></div>
+        </div>
+
+        <div class="alert" id="error-box" role="alert" aria-live="assertive" hidden></div>
+
+        <div class="drag-overlay" id="drag-overlay" aria-hidden="true" hidden>
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 16V4 M7 9l5-5 5 5 M4 20h16" /></svg>
+          <span>Drop it here — photo, PDF or voice note</span>
+        </div>
       </section>
 
       <section class="progress" id="progress" aria-label="Progress" hidden>
@@ -56,6 +166,7 @@
           <li data-stage="planned"><span class="dot" aria-hidden="true"></span>Planned</li>
           <li data-stage="ready"><span class="dot" aria-hidden="true"></span>Ready</li>
         </ol>
+        <p class="progress-status" id="progress-status" role="status" aria-live="polite" hidden></p>
       </section>
 
       <section id="task-panel" aria-live="polite" hidden></section>
@@ -67,7 +178,7 @@
     </main>
 
     <footer class="wrap footer">
-      <p>Kal Ka Kaam · built with Sarvam 105B · the agent prepares, you press send.</p>
+      <p>Kal Ka Kaam · text, bill photo/PDF and voice notes, understood with Sarvam Vision · Saaras and planned with Sarvam 105B · the agent prepares, you press send.</p>
     </footer>
 
     <script src="/app.js" type="module"></script>
