@@ -1,0 +1,35 @@
+# Dependencies are installed inside the image with `npm ci --omit=dev`.
+node_modules
+
+# Version control, CI and editor state.
+.git
+.gitignore
+.github
+.vscode
+.idea
+
+# Secrets and local env files. Never bake these into an image
+# (.env.example is excluded too; it is not needed at runtime).
+.env
+.env.*
+*.pem
+
+# Local state. SQLite and uploaded media live on the /app/data volume at runtime.
+data
+uploads
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+
+# Tests, coverage, logs and local scratch files.
+test
+coverage
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Docs and deploy notes are not needed in the runtime image.
+deploy
+*.md
