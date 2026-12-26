@@ -1,4 +1,8 @@
 const STAGES = ['captured', 'understood', 'planned', 'ready'];
+const MAX_TEXT_LENGTH = 4000;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_VOICE_SECONDS = 30;
+const RECORDER_MIMES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
 
 const LANG_NAMES = {
   'hi-IN': 'Hindi',
@@ -11,6 +15,8 @@ const LANG_NAMES = {
   'mr-IN': 'Marathi',
   'pa-IN': 'Punjabi',
   'od-IN': 'Odia',
+  'or-IN': 'Odia',
+  'as-IN': 'Assamese',
   'en-IN': 'English',
 };
 
@@ -44,12 +50,54 @@ const STATUS_LABELS = {
   failed: 'Failed',
 };
 
+const FIELD_LABELS = {
+  document_type: 'Document',
+  vendor: 'Vendor',
+  amount_rupees: 'Amount',
+  due_date: 'Due date',
+  reference_number: 'Reference',
+  action_required: 'Action needed',
+  summary: 'Summary',
+};
+
+const ICON_PATHS = {
+  text: 'M4 20h4L19 9l-4-4L4 16v4z M13.5 6.5l4 4',
+  image: 'M4 5h16v14H4z M4 16l4.5-4.5 4 4 2.5-2.5L20 18 M9 9.5h.01',
+  doc: 'M7 3h7l4 4v14H7z M14 3v4h4 M10 12h5 M10 16h5',
+  voice: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3 M8 21h8',
+  close: 'M6 6l12 12 M18 6L6 18',
+};
+
+const DOC_MIMES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/tiff', 'application/pdf']);
+const DOC_EXTS = new Set(['png', 'jpg', 'jpeg', 'tif', 'tiff', 'pdf']);
+const AUDIO_EXTS = new Set(['wav', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'webm', 'flac', 'caf', 'aiff', 'aif', 'mp4']);
+
 const state = {
   config: null,
   currentTaskId: null,
   source: null,
   pollTimer: null,
   detail: null,
+  busy: false,
+  mode: 'text',
+  submitMode: 'text',
+  samples: [],
+  activeSampleId: null,
+  sampleStage: null,
+  file: null, // { file, url, isImage }
+  voiceClip: null, // { file, url, source, durationSec }
+  recording: {
+    recorder: null,
+    stream: null,
+    chunks: [],
+    requestedMime: '',
+    startedAt: 0,
+    elapsed: 0,
+    tickId: null,
+    starting: false,
+    stopping: false,
+    discard: false,
+  },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -64,19 +112,54 @@ function h(tag, props = {}, ...children) {
     } else if (value === true) el.setAttribute(key, '');
     else if (value !== false && value !== null && value !== undefined) el.setAttribute(key, String(value));
   }
-  for (const child of children.flat()) {
+  for (const child of [children].flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
     el.append(child instanceof Node ? child : document.createTextNode(String(child)));
   }
   return el;
 }
 
+function icon(name, size = 16) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.9');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', ICON_PATHS[name] || ICON_PATHS.text);
+  svg.append(path);
+  return svg;
+}
+
+// ---------- API + errors ----------
+
+function defaultHttpMessage(status) {
+  if (status === 402) return 'The server needs a working Sarvam key before it can plan this.';
+  if (status === 413) return 'That file is too big for the server to accept.';
+  if (status === 415) return "That file type isn't supported.";
+  if (status === 429) return 'Too many requests right now. Try again in a moment.';
+  return `Request failed (${status}).`;
+}
+
 async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
-  if (options.body !== undefined && !headers['content-type']) {
+  const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  // Never set Content-Type for FormData — the browser adds the multipart boundary.
+  if (options.body !== undefined && !isForm && !headers['content-type'] && !headers['Content-Type']) {
     headers['content-type'] = 'application/json';
   }
-  const response = await fetch(path, { ...options, headers });
+  let response;
+  try {
+    response = await fetch(path, { ...options, headers });
+  } catch {
+    throw new Error("Couldn't reach the server. Check your connection and try again.");
+  }
   let data = null;
   try {
     data = await response.json();
@@ -84,11 +167,23 @@ async function api(path, options = {}) {
     data = null;
   }
   if (!response.ok) {
-    const message = data?.error?.message || `Request failed (${response.status}).`;
-    const hint = data?.error?.hint ? ` ${data.error.hint}` : '';
-    throw new Error(`${message}${hint}`);
+    const envelope = data && typeof data === 'object' && data.error && typeof data.error === 'object' ? data.error : {};
+    const message = envelope.message || defaultHttpMessage(response.status);
+    const hint = envelope.hint ? ` ${envelope.hint}` : '';
+    const error = new Error(`${message}${hint}`);
+    error.status = envelope.status || response.status;
+    error.hint = envelope.hint || '';
+    error.requestId = envelope.requestId || '';
+    error.retryAfter = envelope.retryAfter;
+    throw error;
   }
   return data;
+}
+
+function friendlyError(err) {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === 'string' && err) return err;
+  return 'Something went wrong. Try again.';
 }
 
 function showError(message) {
@@ -102,35 +197,833 @@ function showError(message) {
   box.hidden = false;
 }
 
+// ---------- Busy state ----------
+
 function setBusy(busy) {
-  const btn = $('submit-btn');
-  btn.disabled = busy;
-  btn.textContent = busy ? 'Planning…' : 'Plan it →';
+  if (busy && isRecording()) stopRecording();
+  state.busy = busy;
+  if (!busy) {
+    state.activeSampleId = null;
+    state.sampleStage = null;
+  }
+  const card = $('capture-card');
+  for (const el of card.querySelectorAll('button, input, textarea')) {
+    el.disabled = busy;
+  }
+  $('submit-btn').textContent = busy ? 'Planning…' : 'Plan it →';
+  $('file-submit-btn').textContent = busy ? 'Planning…' : 'Plan this document →';
+  $('voice-submit-btn').textContent = busy ? 'Planning…' : 'Plan this voice note →';
+  card.setAttribute('aria-busy', busy ? 'true' : 'false');
+  updateSampleButtons();
+  updateRecorderUI();
 }
+
+// ---------- Text ----------
 
 function updateCharCount() {
   const value = $('input-text').value;
-  $('char-count').textContent = `${value.length} / 4000`;
+  $('char-count').textContent = `${value.length} / ${MAX_TEXT_LENGTH}`;
+}
+
+// ---------- Mode tabs ----------
+
+function setMode(mode, { focus = false } = {}) {
+  if (!['text', 'file', 'voice'].includes(mode)) mode = 'text';
+  if (mode !== 'voice' && isRecording()) stopRecording();
+  state.mode = mode;
+  for (const tab of document.querySelectorAll('.mode-tab')) {
+    const selected = tab.dataset.mode === mode;
+    tab.setAttribute('aria-selected', selected ? 'true' : 'false');
+    tab.tabIndex = selected ? 0 : -1;
+    tab.classList.toggle('is-active', selected);
+    if (selected && focus) tab.focus();
+  }
+  for (const panel of document.querySelectorAll('.mode-panel')) {
+    panel.hidden = panel.dataset.panel !== mode;
+  }
+}
+
+function bindModeTabs() {
+  const tabs = Array.from(document.querySelectorAll('.mode-tab'));
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => {
+      if (state.busy) return;
+      if (tab.dataset.mode !== state.mode) showError('');
+      setMode(tab.dataset.mode);
+    });
+    tab.addEventListener('keydown', (event) => {
+      if (state.busy) return;
+      const key = event.key;
+      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(key)) return;
+      const current = tabs.indexOf(tab);
+      let next = current;
+      if (key === 'ArrowRight') next = (current + 1) % tabs.length;
+      else if (key === 'ArrowLeft') next = (current - 1 + tabs.length) % tabs.length;
+      else if (key === 'Home') next = 0;
+      else if (key === 'End') next = tabs.length - 1;
+      event.preventDefault();
+      if (tabs[next].dataset.mode !== state.mode) showError('');
+      setMode(tabs[next].dataset.mode, { focus: true });
+    });
+  }
+}
+
+// ---------- File helpers ----------
+
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) {
+    const kb = n / 1024;
+    return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  }
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function fileExt(name) {
+  const parts = String(name || '').toLowerCase().split('.');
+  return parts.length > 1 ? parts.pop() : '';
+}
+
+function fileKind(file) {
+  const type = baseMime(file?.type);
+  const ext = fileExt(file?.name);
+  if (DOC_MIMES.has(type)) return type === 'application/pdf' ? 'pdf' : 'image';
+  if (type.startsWith('audio/')) return 'voice';
+  if (type.startsWith('image/') || type.startsWith('video/')) return 'unsupported';
+  if (DOC_EXTS.has(ext)) return ext === 'pdf' ? 'pdf' : 'image';
+  if (AUDIO_EXTS.has(ext)) return 'voice';
+  return 'unsupported';
+}
+
+function baseMime(mime) {
+  return String(mime || '').split(';')[0].trim().toLowerCase();
+}
+
+function validateDocFile(file) {
+  const name = file.name || 'That file';
+  const kind = fileKind(file);
+  if (kind !== 'image' && kind !== 'pdf') {
+    return `"${name}" isn't a photo or PDF we can read. Use a PNG, JPEG, TIFF or PDF file.`;
+  }
+  if (file.size === 0) return `"${name}" looks empty (0 bytes). Pick another file.`;
+  if (file.size > MAX_FILE_BYTES) {
+    return `"${name}" is ${formatBytes(file.size)} — the limit is 10 MB. Try a smaller photo or PDF.`;
+  }
+  return '';
+}
+
+function validateAudioFile(file) {
+  const name = file.name || 'That audio file';
+  if (fileKind(file) !== 'voice') {
+    return `"${name}" doesn't look like an audio file. Use WAV, MP3, M4A, WebM or OGG.`;
+  }
+  if (file.size === 0) return `"${name}" looks empty (0 bytes). Pick another file.`;
+  if (file.size > MAX_FILE_BYTES) {
+    return `"${name}" is ${formatBytes(file.size)} — audio uploads can be up to 10 MB. Try a shorter clip.`;
+  }
+  return '';
+}
+
+// ---------- Photo / PDF selection ----------
+
+function setFileSelection(file) {
+  clearFileSelection();
+  const isImage = fileKind(file) === 'image';
+  let url = '';
+  if (isImage) {
+    try {
+      url = URL.createObjectURL(file);
+    } catch {
+      url = '';
+    }
+  }
+  state.file = { file, url, isImage };
+  renderFileSelection();
+}
+
+function clearFileSelection() {
+  if (state.file?.url) {
+    try {
+      URL.revokeObjectURL(state.file.url);
+    } catch {
+      // ignore
+    }
+  }
+  state.file = null;
+  renderFileSelection();
+}
+
+function renderFileSelection() {
+  const selection = $('file-selection');
+  const entry = state.file;
+  if (!selection) return;
+  if (!entry) {
+    selection.hidden = true;
+    $('file-thumb').replaceChildren();
+    $('file-name').textContent = '';
+    $('file-meta').textContent = '';
+    return;
+  }
+  const { file } = entry;
+  const kind = fileKind(file);
+  const thumb = $('file-thumb');
+  if (entry.url) {
+    thumb.replaceChildren(h('img', { src: entry.url, alt: '' }));
+  } else {
+    thumb.replaceChildren(icon(kind === 'pdf' ? 'doc' : 'image', 22));
+  }
+  $('file-name').textContent = file.name || 'Selected document';
+  $('file-meta').textContent = `${kind === 'pdf' ? 'PDF' : 'Photo'} · ${formatBytes(file.size)}`;
+  $('file-remove').setAttribute('aria-label', `Remove ${file.name || 'selected file'}`);
+  selection.hidden = false;
+}
+
+function handleDocFile(file) {
+  showError('');
+  const problem = validateDocFile(file);
+  if (problem) {
+    $('file-input').value = '';
+    showError(problem);
+    return;
+  }
+  setFileSelection(file);
+}
+
+function removeFileSelection() {
+  if (state.busy) return;
+  clearFileSelection();
+  $('file-input').value = '';
+  showError('');
+  $('file-input').focus();
+}
+
+// ---------- Voice: recording + upload ----------
+
+function formatClock(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function isRecording() {
+  const rec = state.recording;
+  return Boolean(rec.recorder && rec.recorder.state && rec.recorder.state !== 'inactive');
+}
+
+function pickRecorderMime() {
+  const canCheck = typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function';
+  for (const type of RECORDER_MIMES) {
+    if (!canCheck) return type;
+    try {
+      if (MediaRecorder.isTypeSupported(type)) return type;
+    } catch {
+      // try the next candidate
+    }
+  }
+  return '';
+}
+
+function voiceFileForMime(mime) {
+  const base = baseMime(mime);
+  if (base === 'audio/mp4' || base === 'audio/m4a' || base === 'audio/x-m4a') {
+    return { name: 'voice-note.m4a', type: base };
+  }
+  if (base === 'audio/ogg') return { name: 'voice-note.ogg', type: 'audio/ogg' };
+  if (base === 'audio/mpeg') return { name: 'voice-note.mp3', type: 'audio/mpeg' };
+  if (base === 'audio/wav' || base === 'audio/x-wav' || base === 'audio/wave') {
+    return { name: 'voice-note.wav', type: 'audio/wav' };
+  }
+  if (base === 'audio/webm') return { name: 'voice-note.webm', type: 'audio/webm' };
+  return { name: 'voice-note.webm', type: base.startsWith('audio/') ? base : 'audio/webm' };
+}
+
+function releaseStream(stream) {
+  if (!stream) return;
+  try {
+    for (const track of stream.getTracks()) track.stop();
+  } catch {
+    // ignore
+  }
+}
+
+function recordingErrorMessage(err) {
+  const name = err && err.name;
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+    return 'Microphone access is blocked. Allow microphone access in your browser and try again, or upload an audio file instead.';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return 'No microphone was found on this device. Upload an audio file instead.';
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return 'Your microphone is busy in another app. Close it and try again, or upload an audio file instead.';
+  }
+  return "Couldn't start the microphone. Check your browser's microphone settings, or upload an audio file instead.";
+}
+
+function updateRecorderUI() {
+  const rec = state.recording;
+  const recording = isRecording();
+  const btn = $('record-btn');
+  if (!btn) return;
+  btn.setAttribute('aria-pressed', recording ? 'true' : 'false');
+  btn.classList.toggle('is-recording', recording);
+  $('recorder').classList.toggle('is-recording', recording);
+  if (rec.starting) {
+    $('record-btn-label').textContent = 'Waiting for mic…';
+  } else {
+    $('record-btn-label').textContent = recording ? 'Stop recording' : 'Record voice note';
+  }
+  $('record-hint').textContent = recording
+    ? "Recording… tap Stop when you're done. Auto-stops at 00:30."
+    : 'Tap record and speak naturally — up to 30 seconds. Hinglish is fine.';
+  btn.disabled = state.busy || rec.starting || Boolean(state.voiceClip && !recording);
+}
+
+function renderRecorderTimer(seconds) {
+  $('record-timer').textContent = `${formatClock(seconds)} / ${formatClock(MAX_VOICE_SECONDS)}`;
+  const pct = Math.min(100, Math.max(0, (Number(seconds) / MAX_VOICE_SECONDS) * 100));
+  $('record-bar').style.width = `${pct}%`;
+}
+
+function resetRecorderControls() {
+  const rec = state.recording;
+  if (rec.tickId) {
+    clearInterval(rec.tickId);
+    rec.tickId = null;
+  }
+  rec.recorder = null;
+  rec.stream = null;
+  rec.chunks = [];
+  rec.requestedMime = '';
+  rec.startedAt = 0;
+  rec.elapsed = 0;
+  rec.starting = false;
+  rec.stopping = false;
+  rec.discard = false;
+  renderRecorderTimer(0);
+  updateRecorderUI();
+}
+
+function cleanupRecorderStream() {
+  const rec = state.recording;
+  if (rec.tickId) {
+    clearInterval(rec.tickId);
+    rec.tickId = null;
+  }
+  releaseStream(rec.stream);
+  rec.stream = null;
+  rec.recorder = null;
+  rec.chunks = [];
+  rec.starting = false;
+  rec.stopping = false;
+}
+
+function tickRecording() {
+  const rec = state.recording;
+  if (!rec.recorder || rec.stopping) return;
+  const elapsed = Math.min(MAX_VOICE_SECONDS, (performance.now() - rec.startedAt) / 1000);
+  renderRecorderTimer(elapsed);
+  if (elapsed >= MAX_VOICE_SECONDS) stopRecording();
+}
+
+async function startRecording() {
+  const rec = state.recording;
+  if (rec.starting || isRecording() || state.busy) return;
+  showError('');
+  if (window.isSecureContext === false || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+    showError('Voice recording needs a secure connection (HTTPS or localhost) and microphone support in this browser. Upload an audio file instead.');
+    return;
+  }
+  if (typeof window.MediaRecorder === 'undefined') {
+    showError("This browser can't record voice notes. Upload an audio file instead — WAV, MP3, M4A, WebM or OGG.");
+    return;
+  }
+  clearVoiceClip();
+  rec.starting = true;
+  rec.discard = false;
+  rec.stopping = false;
+  rec.chunks = [];
+  rec.elapsed = 0;
+  updateRecorderUI();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    rec.starting = false;
+    updateRecorderUI();
+    showError(recordingErrorMessage(err));
+    return;
+  }
+  rec.starting = false;
+  if (state.mode !== 'voice' || state.busy || state.voiceClip) {
+    releaseStream(stream);
+    updateRecorderUI();
+    return;
+  }
+  let recorder;
+  let requested = '';
+  try {
+    requested = pickRecorderMime();
+    recorder = requested ? new MediaRecorder(stream, { mimeType: requested }) : new MediaRecorder(stream);
+  } catch {
+    try {
+      requested = '';
+      recorder = new MediaRecorder(stream);
+    } catch {
+      releaseStream(stream);
+      updateRecorderUI();
+      showError("This browser couldn't start a voice recording. Upload an audio file instead.");
+      return;
+    }
+  }
+  rec.stream = stream;
+  rec.recorder = recorder;
+  rec.requestedMime = requested;
+  rec.startedAt = performance.now();
+  rec.elapsed = 0;
+  rec.stopping = false;
+  recorder.ondataavailable = (event) => {
+    if (event.data && event.data.size > 0) rec.chunks.push(event.data);
+  };
+  recorder.onerror = () => {
+    const discard = rec.discard;
+    cleanupRecorderStream();
+    rec.discard = false;
+    renderRecorderTimer(0);
+    updateRecorderUI();
+    if (!discard) showError('The recording stopped unexpectedly. Try again, or upload an audio file instead.');
+  };
+  recorder.onstop = () => finalizeRecording();
+  try {
+    recorder.start(250);
+  } catch {
+    releaseStream(stream);
+    cleanupRecorderStream();
+    renderRecorderTimer(0);
+    updateRecorderUI();
+    showError("This browser couldn't start a voice recording. Upload an audio file instead.");
+    return;
+  }
+  updateRecorderUI();
+  renderRecorderTimer(0);
+  rec.tickId = setInterval(tickRecording, 200);
+}
+
+function stopRecording(discard = false) {
+  const rec = state.recording;
+  if (rec.discard || discard) rec.discard = true;
+  if (!rec.recorder) return;
+  if (rec.stopping) return;
+  rec.stopping = true;
+  if (rec.tickId) {
+    clearInterval(rec.tickId);
+    rec.tickId = null;
+  }
+  const elapsed = Math.min(MAX_VOICE_SECONDS, (performance.now() - rec.startedAt) / 1000);
+  rec.elapsed = elapsed;
+  renderRecorderTimer(elapsed);
+  try {
+    if (rec.recorder.state !== 'inactive') rec.recorder.stop();
+    else finalizeRecording();
+  } catch {
+    cleanupRecorderStream();
+    rec.discard = false;
+    renderRecorderTimer(0);
+    updateRecorderUI();
+  }
+}
+
+function finalizeRecording() {
+  const rec = state.recording;
+  const discard = rec.discard;
+  const chunks = rec.chunks.slice();
+  const elapsed = rec.elapsed || Math.min(MAX_VOICE_SECONDS, (performance.now() - rec.startedAt) / 1000);
+  const mime = (rec.recorder && rec.recorder.mimeType) || rec.requestedMime || 'audio/webm';
+  cleanupRecorderStream();
+  rec.discard = false;
+  if (discard) {
+    renderRecorderTimer(0);
+    updateRecorderUI();
+    return;
+  }
+  const blob = chunks.length > 0 ? new Blob(chunks, { type: baseMime(mime) || 'audio/webm' }) : null;
+  if (!blob || blob.size === 0) {
+    renderRecorderTimer(0);
+    updateRecorderUI();
+    showError("That recording came back empty. Try again, or upload an audio file instead.");
+    return;
+  }
+  renderRecorderTimer(0);
+  const { name, type } = voiceFileForMime(mime);
+  let file;
+  try {
+    file = new File([blob], name, { type });
+  } catch {
+    blob.name = name;
+    file = blob;
+  }
+  let url = '';
+  try {
+    url = URL.createObjectURL(file);
+  } catch {
+    url = '';
+  }
+  setVoiceClip(file, { source: 'record', url, durationSec: Math.min(MAX_VOICE_SECONDS, elapsed) });
+}
+
+function probeDuration(url, clip) {
+  let probe;
+  try {
+    probe = new Audio();
+  } catch {
+    return;
+  }
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    probe.onloadedmetadata = null;
+    probe.onerror = null;
+    try {
+      probe.removeAttribute('src');
+      probe.load();
+    } catch {
+      // ignore
+    }
+  };
+  probe.preload = 'metadata';
+  probe.onloadedmetadata = () => {
+    if (done) return;
+    const duration = Number(probe.duration);
+    finish();
+    if (state.voiceClip !== clip) return;
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    if (duration > MAX_VOICE_SECONDS + 0.5) {
+      if (state.busy) return;
+      clearVoiceClip();
+      $('audio-input').value = '';
+      showError(`That voice note is ${formatClock(duration)} — voice notes can be up to 30 seconds. Trim it or record a shorter one.`);
+      return;
+    }
+    clip.durationSec = duration;
+    if (state.voiceClip === clip) renderVoicePanel();
+  };
+  probe.onerror = () => finish();
+  try {
+    probe.src = url;
+  } catch {
+    finish();
+  }
+}
+
+function setVoiceClip(file, { source = 'upload', url = '', durationSec = null } = {}) {
+  clearVoiceClip();
+  let clipUrl = url;
+  if (!clipUrl) {
+    try {
+      clipUrl = URL.createObjectURL(file);
+    } catch {
+      clipUrl = '';
+    }
+  }
+  const clip = { file, url: clipUrl, source, durationSec };
+  state.voiceClip = clip;
+  renderVoicePanel();
+  if (durationSec === null && clipUrl) probeDuration(clipUrl, clip);
+}
+
+function clearVoiceClip() {
+  const clip = state.voiceClip;
+  state.voiceClip = null;
+  const audio = $('voice-preview');
+  if (audio) {
+    try {
+      audio.pause();
+    } catch {
+      // ignore
+    }
+    if (audio.getAttribute('src')) {
+      audio.removeAttribute('src');
+      try {
+        audio.load();
+      } catch {
+        // ignore
+      }
+    }
+  }
+  if (clip?.url) {
+    try {
+      URL.revokeObjectURL(clip.url);
+    } catch {
+      // ignore
+    }
+  }
+  renderVoicePanel();
+}
+
+function renderVoicePanel() {
+  const clip = state.voiceClip;
+  const hasClip = Boolean(clip);
+  const row = $('recorder-row');
+  if (!row) return;
+  row.hidden = hasClip;
+  $('rec-meter').hidden = hasClip;
+  $('voice-preview-wrap').hidden = !hasClip;
+  $('voice-rerecord-btn').hidden = !hasClip;
+  if (hasClip) {
+    const audio = $('voice-preview');
+    if (audio.getAttribute('src') !== clip.url && clip.url) audio.src = clip.url;
+    $('voice-preview-name').textContent = clip.file.name || 'voice-note.webm';
+    const sourceLabel = clip.source === 'record' ? 'Recorded' : clip.source === 'sample' ? 'Sample' : 'Uploaded';
+    const duration = clip.durationSec ? formatClock(clip.durationSec) : '';
+    $('voice-preview-meta').textContent = [sourceLabel, duration, formatBytes(clip.file.size)].filter(Boolean).join(' · ');
+  }
+  updateRecorderUI();
+}
+
+function cancelRecording() {
+  const rec = state.recording;
+  if (!rec.recorder) return;
+  rec.discard = true;
+  stopRecording(true);
+}
+
+function handleAudioFile(file) {
+  showError('');
+  const problem = validateAudioFile(file);
+  if (problem) {
+    $('audio-input').value = '';
+    showError(problem);
+    return;
+  }
+  if (isRecording()) cancelRecording();
+  $('audio-input').value = '';
+  setVoiceClip(file, { source: 'upload' });
+}
+
+function clearVoiceCapture() {
+  if (isRecording()) cancelRecording();
+  $('audio-input').value = '';
+  clearVoiceClip();
+  resetRecorderControls();
+}
+
+// ---------- Drag and drop ----------
+
+function hasDraggedFiles(event) {
+  const types = event.dataTransfer && event.dataTransfer.types;
+  if (!types) return false;
+  return Array.from(types).includes('Files');
+}
+
+function bindDragAndDrop() {
+  const card = $('capture-card');
+  const overlay = $('drag-overlay');
+  let depth = 0;
+  const showDrag = (show) => {
+    card.classList.toggle('is-dragging', show);
+    overlay.hidden = !show;
+  };
+  const resetDrag = () => {
+    depth = 0;
+    showDrag(false);
+  };
+  card.addEventListener('dragenter', (event) => {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    if (state.busy) return;
+    depth += 1;
+    showDrag(true);
+  });
+  card.addEventListener('dragover', (event) => {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = state.busy ? 'none' : 'copy';
+  });
+  card.addEventListener('dragleave', (event) => {
+    if (!hasDraggedFiles(event)) return;
+    if (event.relatedTarget && card.contains(event.relatedTarget)) return;
+    depth = Math.max(0, depth - 1);
+    if (depth === 0) showDrag(false);
+  });
+  card.addEventListener('drop', (event) => {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    resetDrag();
+    if (state.busy) return;
+    const file = event.dataTransfer?.files?.[0];
+    if (file) handleDroppedFile(file);
+  });
+  window.addEventListener('dragover', (event) => {
+    if (hasDraggedFiles(event)) event.preventDefault();
+  });
+  window.addEventListener('drop', (event) => {
+    if (hasDraggedFiles(event)) {
+      event.preventDefault();
+      resetDrag();
+    }
+  });
+  window.addEventListener('dragend', resetDrag);
+}
+
+function handleDroppedFile(file) {
+  showError('');
+  const kind = fileKind(file);
+  if (kind === 'voice') {
+    setMode('voice');
+    handleAudioFile(file);
+  } else if (kind === 'image' || kind === 'pdf') {
+    setMode('file');
+    handleDocFile(file);
+  } else {
+    showError(`"${file.name || 'That file'}" isn't a photo, PDF or audio file. Use PNG, JPEG, TIFF, PDF or an audio clip.`);
+  }
+}
+
+// ---------- Samples ----------
+
+function kindIcon(kind) {
+  if (kind === 'image') return 'image';
+  if (kind === 'pdf') return 'doc';
+  if (kind === 'voice') return 'voice';
+  return 'text';
+}
+
+function normalizeSampleKind(sample) {
+  const kind = sample?.kind;
+  if (kind === 'image' || kind === 'pdf' || kind === 'voice') return kind;
+  return 'text';
 }
 
 function renderSamples(samples) {
   const container = $('samples');
+  const list = (Array.isArray(samples) ? samples : []).filter((sample) => sample && typeof sample === 'object');
+  state.samples = list.map((sample, index) => ({
+    ...sample,
+    _key: `sample-${index}`,
+    _kind: normalizeSampleKind(sample),
+    _label: sample.label || sample.id || `Sample ${index + 1}`,
+  }));
   container.replaceChildren(
-    ...samples.map((sample) =>
-      h('button', {
-        type: 'button',
-        class: 'chip',
-        title: sample.note,
-        text: sample.label,
-        onclick: () => {
-          $('input-text').value = sample.text;
-          updateCharCount();
-          $('input-text').focus();
+    ...state.samples.map((sample) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'chip chip-sample',
+          'data-sample-key': sample._key,
+          'data-sample-id': sample.id ?? '',
+          'data-sample-kind': sample._kind,
+          'data-sample-label': sample._label,
+          title: sample.note || sample._label,
+          onclick: (event) => {
+            void runSample(sample, event.currentTarget);
+          },
         },
-      }),
+        h('span', { class: 'chip-icon', 'aria-hidden': 'true' }, icon(kindIcon(sample._kind), 15)),
+        h('span', { class: 'chip-label', text: sample._label }),
+      ),
     ),
   );
+  updateSampleButtons();
 }
+
+function updateSampleButtons() {
+  const container = $('samples');
+  if (!container) return;
+  for (const btn of container.querySelectorAll('.chip-sample')) {
+    const busyHere = state.busy && btn.dataset.sampleKey === state.activeSampleId;
+    const label = btn.querySelector('.chip-label');
+    if (label) {
+      const original = btn.dataset.sampleLabel || '';
+      if (busyHere) label.textContent = state.sampleStage === 'loading' ? 'Loading sample…' : 'Planning…';
+      else label.textContent = original;
+    }
+    btn.classList.toggle('is-busy', busyHere);
+    btn.disabled = state.busy;
+    btn.setAttribute('aria-busy', busyHere ? 'true' : 'false');
+  }
+}
+
+async function runSample(sample, button) {
+  if (state.busy) return;
+  showError('');
+  const kind = normalizeSampleKind(sample);
+
+  if (kind === 'text') {
+    const text = typeof sample.text === 'string' ? sample.text : '';
+    if (!text.trim()) {
+      showError("This sample doesn't have any text yet. Pick another one.");
+      return;
+    }
+    setMode('text');
+    $('input-text').value = text;
+    updateCharCount();
+    state.activeSampleId = sample._key;
+    state.sampleStage = 'planning';
+    updateSampleButtons();
+    await submitCapture({ mode: 'text', text: text.trim() });
+    return;
+  }
+
+  const targetMode = kind === 'voice' ? 'voice' : 'file';
+  closeStream();
+  state.currentTaskId = null;
+  state.activeSampleId = sample._key;
+  state.sampleStage = 'loading';
+  resetStepper();
+  $('task-panel').hidden = true;
+  $('task-panel').replaceChildren();
+  setProgressStatus('Loading sample…');
+  $('progress').hidden = false;
+  setBusy(true);
+
+  try {
+    const assetUrl = typeof sample.assetUrl === 'string' ? sample.assetUrl : '';
+    if (!assetUrl) throw new Error("This sample is missing its file on the server. Pick another one.");
+    let response;
+    try {
+      response = await fetch(assetUrl, { headers: { accept: '*/*' } });
+    } catch {
+      throw new Error("Couldn't load the sample file. Check your connection and try again.");
+    }
+    if (!response.ok) throw new Error(`Couldn't load the sample file (error ${response.status}). Try again in a moment.`);
+    const blob = await response.blob();
+    const isVoice = kind === 'voice';
+    const filename = sample.filename || (isVoice ? 'sample.wav' : 'sample.png');
+    const mimeType = sample.mimeType || blob.type || (isVoice ? 'audio/wav' : 'image/png');
+    let file;
+    try {
+      file = new File([blob], filename, { type: mimeType });
+    } catch {
+      file = blob;
+      file.name = filename;
+    }
+    if (isVoice) {
+      const problem = validateAudioFile(file);
+      if (problem) throw new Error(problem);
+      setMode('voice');
+      setVoiceClip(file, { source: 'sample' });
+    } else {
+      const problem = validateDocFile(file);
+      if (problem) throw new Error(problem);
+      setMode('file');
+      setFileSelection(file);
+    }
+    state.sampleStage = 'planning';
+    updateSampleButtons();
+    await submitCapture({ mode: targetMode, file }, { alreadyBusy: true });
+  } catch (err) {
+    setBusy(false);
+    $('progress').hidden = true;
+    setProgressStatus('');
+    showError(friendlyError(err));
+  }
+}
+
+// ---------- Progress + SSE ----------
 
 function resetStepper() {
   for (const li of $('stepper').querySelectorAll('li')) {
@@ -147,6 +1040,19 @@ function markStage(stage) {
   }
 }
 
+function setProgressStatus(message) {
+  const el = $('progress-status');
+  if (!el) return;
+  const text = typeof message === 'string' ? message.trim() : '';
+  if (!text) {
+    el.hidden = true;
+    el.textContent = '';
+    return;
+  }
+  el.textContent = text;
+  el.hidden = false;
+}
+
 function closeStream() {
   if (state.source) {
     state.source.close();
@@ -158,20 +1064,47 @@ function closeStream() {
   }
 }
 
+function failureMessage(payload) {
+  const raw = payload?.error;
+  if (typeof raw === 'string' && raw.trim()) return raw;
+  if (raw && typeof raw === 'object' && typeof raw.message === 'string') {
+    return raw.hint ? `${raw.message} ${raw.hint}` : raw.message;
+  }
+  if (typeof payload?.message === 'string' && payload.message.trim()) return payload.message;
+  return 'Planning failed. Try again.';
+}
+
 function handleJobEvent(event, taskId) {
   if (!event || typeof event !== 'object') return;
+  if (event.type === 'progress') {
+    const message = event.payload?.message;
+    if (typeof message === 'string') setProgressStatus(message);
+    return;
+  }
+  if (event.type === 'degraded' || event.type === 'status') return;
   if (event.type === 'stage') {
     const { stage } = event.payload || {};
     if (STAGES.includes(stage)) markStage(stage);
     if (stage === 'ready') {
+      setProgressStatus('');
       closeStream();
       void loadTask(taskId).finally(() => setBusy(false));
     } else if (stage === 'failed') {
+      setProgressStatus('');
       closeStream();
       setBusy(false);
-      showError(event.payload?.error || 'Planning failed. Try again.');
+      showError(failureMessage(event.payload));
     }
   }
+}
+
+function scheduleTaskFallback(taskId, delay) {
+  if (state.pollTimer) clearTimeout(state.pollTimer);
+  state.pollTimer = setTimeout(() => {
+    state.pollTimer = null;
+    if (state.currentTaskId !== taskId) return;
+    void loadTask(taskId).finally(() => setBusy(false));
+  }, delay);
 }
 
 function startEvents(jobId, taskId) {
@@ -179,12 +1112,16 @@ function startEvents(jobId, taskId) {
   const source = new EventSource(`/api/jobs/${encodeURIComponent(jobId)}/events`);
   state.source = source;
   let ended = false;
+  let settled = false;
   source.onmessage = (message) => {
     let event;
     try {
       event = JSON.parse(message.data);
     } catch {
       return;
+    }
+    if (event?.type === 'stage' && (event.payload?.stage === 'ready' || event.payload?.stage === 'failed')) {
+      settled = true;
     }
     handleJobEvent(event, taskId);
   };
@@ -194,42 +1131,114 @@ function startEvents(jobId, taskId) {
       source.close();
       state.source = null;
     }
+    if (!settled && state.currentTaskId === taskId) {
+      scheduleTaskFallback(taskId, 300);
+    }
   });
   source.onerror = () => {
     if (state.source !== source) return;
     source.close();
     state.source = null;
     if (!ended && state.currentTaskId === taskId) {
-      state.pollTimer = setTimeout(() => {
-        void loadTask(taskId).finally(() => setBusy(false));
-      }, 800);
+      scheduleTaskFallback(taskId, 800);
     }
   };
 }
 
-async function submitTask(text) {
+// ---------- Submit flow ----------
+
+async function submitCapture(request, { alreadyBusy = false } = {}) {
+  const { mode } = request;
+  if (state.busy && !alreadyBusy) return;
   showError('');
   closeStream();
-  setBusy(true);
   state.currentTaskId = null;
+  state.submitMode = mode;
   resetStepper();
-  $('progress').hidden = false;
   $('task-panel').hidden = true;
   $('task-panel').replaceChildren();
+  setProgressStatus(mode === 'file' ? 'Uploading your document…' : mode === 'voice' ? 'Uploading your voice note…' : '');
+  $('progress').hidden = false;
+  setBusy(true);
 
   try {
-    const result = await api('/api/inputs', {
-      method: 'POST',
-      body: JSON.stringify({ text }),
-    });
+    const options = { method: 'POST' };
+    if (mode === 'text') {
+      options.headers = { 'content-type': 'application/json' };
+      options.body = JSON.stringify({ text: request.text });
+    } else {
+      const form = new FormData();
+      form.append('file', request.file);
+      options.body = form;
+    }
+    const result = await api('/api/inputs', options);
+    if (!result || !result.taskId || !result.jobId) {
+      throw new Error('The server accepted the request but sent back an unexpected reply. Try again.');
+    }
     state.currentTaskId = result.taskId;
+    setProgressStatus('');
+    if (state.activeSampleId) {
+      state.sampleStage = 'planning';
+      updateSampleButtons();
+    }
+    // The server has the capture now — release local previews and object URLs.
+    if (mode === 'file') {
+      clearFileSelection();
+      $('file-input').value = '';
+    }
+    if (mode === 'voice') {
+      $('audio-input').value = '';
+      clearVoiceClip();
+    }
     startEvents(result.jobId, result.taskId);
   } catch (err) {
     setBusy(false);
     $('progress').hidden = true;
-    showError(err.message);
+    setProgressStatus('');
+    showError(friendlyError(err));
   }
 }
+
+async function submitFromMode(mode) {
+  if (state.busy) return;
+  showError('');
+
+  if (mode === 'text') {
+    const text = $('input-text').value.trim();
+    if (!text) {
+      showError('Write something first — even a few words.');
+      $('input-text').focus();
+      return;
+    }
+    state.activeSampleId = null;
+    await submitCapture({ mode: 'text', text });
+    return;
+  }
+
+  if (mode === 'file') {
+    if (!state.file) {
+      showError('Choose a photo or PDF first — or tap a sample below.');
+      $('file-input').focus();
+      return;
+    }
+    state.activeSampleId = null;
+    await submitCapture({ mode: 'file', file: state.file.file });
+    return;
+  }
+
+  if (mode === 'voice') {
+    if (!state.voiceClip) {
+      showError('Record a voice note or upload an audio file first — or tap a sample below.');
+      const target = $('recorder-row').hidden ? $('audio-input') : $('record-btn');
+      target.focus();
+      return;
+    }
+    state.activeSampleId = null;
+    await submitCapture({ mode: 'voice', file: state.voiceClip.file });
+  }
+}
+
+// ---------- Task card ----------
 
 function formatDeadline(task) {
   if (!task.deadlineIso) return 'No deadline yet';
@@ -247,8 +1256,14 @@ function formatDeadline(task) {
   return `${formatted} · ${source}`;
 }
 
+function formatIndianRupees(amount) {
+  const num = Number(amount);
+  if (!Number.isFinite(num)) return String(amount);
+  return `₹${num.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+}
+
 function formatAmount(amountRupees) {
-  return `₹${Number(amountRupees).toLocaleString('en-IN')}`;
+  return formatIndianRupees(amountRupees);
 }
 
 function formatDue(hours) {
@@ -258,16 +1273,149 @@ function formatDue(hours) {
   return `within ${days} day${days === 1 ? '' : 's'}`;
 }
 
+function humanizeFieldKey(key) {
+  if (FIELD_LABELS[key]) return FIELD_LABELS[key];
+  const spaced = String(key)
+    .replace(/[_-]+/g, ' ')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!spaced) return 'Detail';
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+function isEmptyFieldValue(value) {
+  if (value === null || value === undefined) return true;
+  if (typeof value === 'string') {
+    const t = value.trim().toLowerCase();
+    return t === '' || t === 'null' || t === 'undefined' || t === 'n/a' || t === 'na' || t === 'none' || t === '-' || t === '—';
+  }
+  if (Array.isArray(value)) return value.every((item) => isEmptyFieldValue(item));
+  if (typeof value === 'object') return Object.keys(value).length === 0;
+  return false;
+}
+
+function formatFieldValue(key, value) {
+  if (key === 'amount_rupees') {
+    const asNumber = typeof value === 'number' ? value : Number(String(value).replace(/[^0-9.-]/g, ''));
+    if (Number.isFinite(asNumber) && String(value).trim() !== '') return formatIndianRupees(asNumber);
+  }
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => !isEmptyFieldValue(item))
+      .map((item) => formatFieldValue('', item))
+      .filter(Boolean)
+      .join(', ');
+  }
+  if (value && typeof value === 'object') {
+    return Object.entries(value)
+      .filter(([, v]) => !isEmptyFieldValue(v))
+      .map(([k, v]) => `${humanizeFieldKey(k)}: ${formatFieldValue('', v)}`)
+      .join(' · ');
+  }
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  return String(value).trim();
+}
+
+function formatConfidence(value) {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return '';
+  let pct = num <= 1 ? Math.round(num * 100) : Math.round(num);
+  pct = Math.min(100, Math.max(0, pct));
+  if (pct <= 0) return '';
+  return `${pct}% confident`;
+}
+
+function buildSourceBlock(input) {
+  if (!input || typeof input !== 'object') return null;
+  const rawKind = input.kind;
+  const kind = rawKind === 'photo' ? 'image' : rawKind;
+  const blocks = [];
+
+  if (kind === 'voice') {
+    const transcript = typeof input.transcript === 'string' ? input.transcript.trim() : '';
+    if (transcript) {
+      const language = typeof input.language === 'string' && input.language ? input.language : '';
+      const languageName = language ? LANG_NAMES[language] || language : '';
+      blocks.push(
+        h(
+          'div',
+          { class: 'source-block source-voice' },
+          h(
+            'div',
+            { class: 'source-head' },
+            h('span', { class: 'source-badge' }, icon('voice', 13), 'Voice note'),
+            languageName ? h('span', { class: 'source-lang' }, 'Detected: ', h('strong', { text: languageName })) : null,
+          ),
+          h('h3', { class: 'source-title', text: 'Heard in your voice note' }),
+          h('blockquote', { class: 'transcript', text: transcript, lang: language || null }),
+        ),
+      );
+    }
+  }
+
+  if (kind === 'image' || kind === 'pdf') {
+    const extraction = input.extraction && typeof input.extraction === 'object' ? input.extraction : null;
+    const fields = extraction && extraction.fields && typeof extraction.fields === 'object' && !Array.isArray(extraction.fields) ? extraction.fields : null;
+    if (fields) {
+      const confidenceMap = extraction.confidence && typeof extraction.confidence === 'object' ? extraction.confidence : {};
+      const rows = [];
+      for (const [key, rawValue] of Object.entries(fields)) {
+        if (key === 'confidence' || key === 'status' || key === 'fields' || /_confidence$/.test(key)) continue;
+        if (isEmptyFieldValue(rawValue)) continue;
+        const value = formatFieldValue(key, rawValue);
+        if (!value) continue;
+        const confidence = formatConfidence(confidenceMap[key]);
+        rows.push(
+          h(
+            'div',
+            { class: key === 'summary' ? 'field-row field-wide' : 'field-row' },
+            h('dt', { text: humanizeFieldKey(key) }),
+            h(
+              'dd',
+              {},
+              h('span', { class: 'field-value', text: value }),
+              confidence ? h('span', { class: 'field-confidence', text: confidence }) : null,
+            ),
+          ),
+        );
+      }
+      if (rows.length > 0) {
+        blocks.push(
+          h(
+            'div',
+            { class: 'source-block source-doc' },
+            h(
+              'div',
+              { class: 'source-head' },
+              h('span', { class: 'source-badge' }, icon(kind === 'pdf' ? 'doc' : 'image', 13), kind === 'pdf' ? 'PDF' : 'Photo'),
+            ),
+            h('h3', { class: 'source-title', text: 'Read from your document' }),
+            h('dl', { class: 'fields' }, ...rows),
+          ),
+        );
+      }
+    }
+  }
+
+  if (blocks.length === 0) return null;
+  return h('section', { class: 'source', 'aria-label': 'What we read from your input' }, ...blocks);
+}
+
 function buildTaskCard(detail) {
-  const { task, steps, drafts } = detail;
-  const plan = task.plan;
+  const task = detail?.task || {};
+  const steps = Array.isArray(detail?.steps) ? detail.steps : [];
+  const drafts = Array.isArray(detail?.drafts) ? detail.drafts : [];
+  const input = detail?.input && typeof detail.input === 'object' ? detail.input : null;
+  const plan = task.plan || null;
   const isDone = task.status === 'done';
+  const hasIngestError = Boolean(input && typeof input.ingestError === 'string' && input.ingestError.trim());
 
   const meta = h(
     'div',
     { class: 'meta' },
-    h('span', { class: 'tag-item' }, h('strong', { text: CATEGORY_LABELS[task.category] || task.category })),
-    h('span', { class: 'tag-item' }, 'Language: ', h('strong', { text: LANG_NAMES[task.language] || task.language })),
+    h('span', { class: 'tag-item' }, h('strong', { text: CATEGORY_LABELS[task.category] || task.category || 'Task' })),
+    h('span', { class: 'tag-item' }, 'Language: ', h('strong', { text: LANG_NAMES[task.language] || task.language || 'Unknown' })),
     h('span', { class: 'tag-item' }, 'Due: ', h('strong', { text: formatDeadline(task) })),
     task.amountRupees
       ? h('span', { class: 'tag-item' }, 'Amount: ', h('strong', { text: formatAmount(task.amountRupees) }))
@@ -280,21 +1428,26 @@ function buildTaskCard(detail) {
   const head = h(
     'div',
     { class: 'task-head' },
-    h('h2', { text: task.title }),
+    h('h2', { text: task.title || 'Your task' }),
     h(
       'div',
       { class: 'task-head-actions' },
-      h('span', { class: statusClass, text: STATUS_LABELS[task.status] || task.status }),
+      h('span', { class: statusClass, text: STATUS_LABELS[task.status] || task.status || 'Task' }),
     ),
   );
 
   const nodes = [head, meta];
 
-  if (task.degraded) {
+  const sourceBlock = buildSourceBlock(input);
+  if (sourceBlock) nodes.push(sourceBlock);
+
+  if (task.degraded || hasIngestError) {
     nodes.push(
       h('div', {
         class: 'notice',
-        text: 'Sarvam was unavailable just now, so this is a safe fallback plan. Try again in a minute for a sharper plan.',
+        text: task.degraded
+          ? 'Sarvam was unavailable just now, so this is a safe fallback plan. Try again in a minute for a sharper plan.'
+          : "We couldn't fully read that input, so this is a safe fallback plan. Answer the quick questions below for a sharper plan.",
       }),
     );
   }
@@ -403,7 +1556,7 @@ function buildTaskCard(detail) {
         void refreshRecent();
       } catch (err) {
         doneBtn.disabled = false;
-        showError(err.message);
+        showError(friendlyError(err));
       }
     },
   });
@@ -426,6 +1579,10 @@ function renderTask(detail) {
   panel.hidden = false;
 }
 
+function isTerminalStatus(status) {
+  return status === 'done' || status === 'ready' || status === 'needs_clarification' || status === 'failed';
+}
+
 async function loadTask(taskId) {
   try {
     const detail = await api(`/api/tasks/${encodeURIComponent(taskId)}`);
@@ -434,16 +1591,20 @@ async function loadTask(taskId) {
       void refreshRecent();
       return;
     }
+    if (!detail || !detail.task) {
+      throw new Error('The server sent back an unexpected reply. Try again.');
+    }
     state.detail = detail;
     if (STAGES.includes(detail.task.status)) markStage(detail.task.status);
     renderTask(detail);
-    if (detail.task.status === 'done' || detail.task.status === 'ready' || detail.task.status === 'needs_clarification') {
-      markStage('ready');
+    if (isTerminalStatus(detail.task.status)) {
+      if (detail.task.status !== 'failed') markStage('ready');
       $('progress').hidden = true;
+      setProgressStatus('');
     }
     void refreshRecent();
   } catch (err) {
-    showError(err.message);
+    showError(friendlyError(err));
   }
 }
 
@@ -471,14 +1632,16 @@ async function refreshRecent() {
                 closeStream();
                 state.currentTaskId = task.id;
                 $('progress').hidden = true;
+                setProgressStatus('');
                 setBusy(false);
+                showError('');
                 void loadTask(task.id).then(() => $('task-panel').scrollIntoView({ behavior: 'smooth', block: 'start' }));
               },
             },
             h('span', { class: 'recent-title', text: task.title }),
             h('span', {
               class: 'recent-meta',
-              text: `${STATUS_LABELS[task.status] || task.status} · ${LANG_NAMES[task.language] || task.language}`,
+              text: `${STATUS_LABELS[task.status] || task.status} · ${LANG_NAMES[task.language] || task.language || 'Unknown'}`,
             }),
           ),
         ),
@@ -489,34 +1652,81 @@ async function refreshRecent() {
   }
 }
 
+// ---------- Wiring ----------
+
 function bindEvents() {
-  $('input-text').addEventListener('input', updateCharCount);
+  bindModeTabs();
+  bindDragAndDrop();
+
+  const textarea = $('input-text');
+  textarea.addEventListener('input', updateCharCount);
+
   $('capture-form').addEventListener('submit', (event) => {
     event.preventDefault();
-    const text = $('input-text').value.trim();
-    if (!text) {
-      showError('Write something first — even a few words.');
-      $('input-text').focus();
-      return;
+    if (state.busy) return;
+    const submitterMode = event.submitter && event.submitter.dataset ? event.submitter.dataset.submit : '';
+    void submitFromMode(submitterMode || state.mode);
+  });
+
+  $('file-input').addEventListener('change', (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (file) handleDocFile(file);
+  });
+  $('file-remove').addEventListener('click', removeFileSelection);
+
+  $('audio-input').addEventListener('change', (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (file) handleAudioFile(file);
+  });
+
+  $('record-btn').addEventListener('click', () => {
+    if (state.busy) return;
+    if (isRecording()) stopRecording();
+    else void startRecording();
+  });
+
+  $('voice-rerecord-btn').addEventListener('click', () => {
+    if (state.busy) return;
+    showError('');
+    clearVoiceClip();
+    $('audio-input').value = '';
+    void startRecording();
+  });
+
+  window.addEventListener('pagehide', () => {
+    const rec = state.recording;
+    if (rec.recorder) {
+      rec.discard = true;
+      try {
+        stopRecording(true);
+      } catch {
+        // ignore
+      }
     }
-    void submitTask(text);
+    cleanupRecorderStream();
+    closeStream();
   });
 }
 
 async function init() {
   bindEvents();
   updateCharCount();
-  try {
-    const [config, sampleData] = await Promise.all([api('/api/config'), api('/api/samples')]);
-    state.config = config;
-    renderSamples(sampleData.samples || []);
-    if (!config.hasSarvamKey) {
-      const hint = $('input-hint');
-      hint.textContent = 'No Sarvam key on the server — plans will use the safe fallback until SARVAM_API_KEY is set.';
+  renderFileSelection();
+  setMode('text');
+  resetRecorderControls();
+  setBusy(false);
+  const [configResult, sampleResult] = await Promise.allSettled([api('/api/config'), api('/api/samples')]);
+  if (configResult.status === 'fulfilled') {
+    state.config = configResult.value;
+    if (state.config && state.config.hasSarvamKey === false) {
+      $('input-hint').textContent = 'No Sarvam key on the server — plans will use the safe fallback until SARVAM_API_KEY is set.';
     }
-  } catch (err) {
-    showError(err.message);
   }
+  if (sampleResult.status === 'fulfilled') {
+    renderSamples(sampleResult.value && sampleResult.value.samples);
+  }
+  if (configResult.status === 'rejected') showError(friendlyError(configResult.reason));
+  else if (sampleResult.status === 'rejected') showError(friendlyError(sampleResult.reason));
   void refreshRecent();
 }
 
