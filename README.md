@@ -4,7 +4,9 @@
 
 Built solo for the **Sarvam Year-End Hackathon 2026 · Track 5 — Stop Procrastinating** (Dec 25–30, 2026).
 
-> **Status — Day 2 of 5:** text, bill photo/PDF and voice-note inputs now run end-to-end on Sarvam 105B, Sarvam Vision Extract and Saaras v4, with a capture UI, live progress and a deploy-ready Docker image + CI. Calendar files, voice nudges, more languages and the live URL are planned for Days 3–4.
+**Live demo:** [https://kal-ka-kaam.onrender.com/](https://kal-ka-kaam.onrender.com/)
+
+> **Status:** text, bill photo/PDF and voice-note inputs run end-to-end on Sarvam 105B, Document AI (Vision Extract), Saaras v4 and Mayura Translate, with full UI localization across English + 10 Indian languages, a live Docker deploy on Render and GitHub Actions CI.
 
 ---
 
@@ -44,7 +46,7 @@ There is no build step. `npm start` runs `node src/server.ts`.
 |---|---|
 | `npm start` | Start the server on `http://127.0.0.1:3000` |
 | `npm run dev` | Same, with `node --watch` auto-restart |
-| `npm test` | 68 tests with `node --test` (offline, in-memory SQLite, fake Sarvam clients) |
+| `npm test` | 73 tests with `node --test` (offline, in-memory SQLite, fake Sarvam clients) |
 | `npm run typecheck` | `tsc --noEmit` |
 
 Without `SARVAM_API_KEY`, text inputs still produce a deterministic fallback plan; voice/document uploads end in a guided fallback instead of failing. Both are marked degraded.
@@ -63,7 +65,8 @@ Environment variables are loaded from `.env` in the repo root (existing environm
 | `UPLOAD_DIR` | `uploads` | Where uploaded voice notes and documents are stored (created automatically). |
 | `SARVAM_CHAT_MODEL` | `sarvam-105b` | Sarvam chat model for planning. |
 | `SARVAM_STT_MODEL` | `saaras:v4` | Sarvam speech-to-text model. |
-| `SARVAM_VISION_MODEL` | `sarvam-vision-v1` | Sarvam Vision Extract model. |
+| `SARVAM_VISION_MODEL` | `sarvam-vision-v1` | Sarvam Document AI (Vision Extract) model. |
+| `SARVAM_TRANSLATE_MODEL` | `mayura:v1` | Sarvam Mayura translation model. |
 | `SARVAM_REASONING_EFFORT` | `low` | `off`, `low`, `medium`, `high`. |
 | `SARVAM_TEMPERATURE` | `0.2` | Lower is more consistent for structured output. |
 
@@ -72,8 +75,9 @@ Environment variables are loaded from `.env` in the repo root (existing environm
 ## Sarvam usage
 
 - **Sarvam 105B** (`POST /v2/chat/completions`, strict JSON-schema response format) produces the structured task plan from text, a voice transcript or extracted document fields. The adapter validates output, repairs invalid JSON once, retries transient 429/5xx errors and fails fast with actionable hints on auth/credit errors.
-- **Sarvam Vision Extract** (`sarvam-vision-v1`, `POST /doc-ai/v1/job/extract`) runs an async extraction job on bill photos and PDFs with a typed schema (`document_type`, `vendor`, `amount_rupees`, `due_date`, `reference_number`, `action_required`, `summary`), polls job status, then reads normalized fields and per-field confidence from the results.
+- **Sarvam Vision Extract / Document AI** (`sarvam-vision-v1`, `POST /doc-ai/v1/job/extract`) runs an async extraction job on bill photos and PDFs with a typed schema (`document_type`, `vendor`, `amount_rupees`, `due_date`, `reference_number`, `action_required`, `summary`), polls job status, then reads normalized fields and per-field confidence from the results.
 - **Saaras v4** (`saaras:v4`, `POST /speech-to-text`, `mode=transcribe`, `language_code=unknown`) transcribes voice notes up to 30 seconds and auto-detects the language. Longer audio is not chunked; the UI limits recordings to 30 seconds.
+- **Mayura** (`mayura:v1`, `POST /translate`, `mode=modern-colloquial`) translates generated plans, steps, drafts and clarifying questions across English + 10 Indian languages (`hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `pa-IN`, `od-IN`).
 
 All calls use the `api-subscription-key` header from server-side env only. Upstream errors are mapped into the app's error envelope; `402` out-of-credits fails fast with a clear hint.
 
@@ -91,11 +95,12 @@ All endpoints return JSON (except static files, sample assets and SSE). Errors u
 | `GET` | `/samples/:file` | Serves the public demo assets from `public/samples/` |
 | `GET` | `/api/session` | Get (or create) the anonymous workspace; sets `kk_sid` cookie |
 | `PATCH` | `/api/session` | Optional `email`, `phone`, `defaultLanguage`, `timezone` |
-| `POST` | `/api/inputs` | JSON `{ "text": "..." }` or `multipart/form-data` with one `file` (image/PDF/audio) → `202 { inputId, taskId, jobId }` |
+| `POST` | `/api/inputs` | JSON `{ "text": "...", "language"?: "..." }` or `multipart/form-data` with one `file` (image/PDF/audio) and optional `language` field → `202 { inputId, taskId, jobId }` |
 | `GET` | `/api/jobs/:id` | Job status plus event log |
 | `GET` | `/api/jobs/:id/events` | SSE stream of job events until the job finishes |
 | `GET` | `/api/tasks` | Recent tasks in the workspace |
 | `GET` | `/api/tasks/:id` | Task + steps + drafts + events + `input` (transcript / extraction) |
+| `POST` | `/api/tasks/:id/translate` | `{ "targetLanguage": "hi-IN" }` → translated task view (cached) |
 | `PATCH` | `/api/tasks/:id` | `{ "status": "done" \| "ready" }` or `{ "title": "..." }` |
 
 `POST /api/inputs` limits: one file per request, 10 MB max, file kind detected from magic bytes only. Errors use the envelope: `400` missing/empty file, `413` too large, `415` unsupported type or content type.
@@ -113,7 +118,7 @@ docker build -t kal-ka-kaam .
 docker run -d -p 3000:3000 --env-file .env -v kk-data:/app/data kal-ka-kaam
 ```
 
-**Live link:** pending host choice.
+**Live link:** [https://kal-ka-kaam.onrender.com/](https://kal-ka-kaam.onrender.com/)
 
 ---
 
