@@ -1,6 +1,8 @@
 import { loadConfig, loadDotEnv } from './config.ts';
 import { Store } from './store.ts';
 import { SarvamClient } from './sarvam/client.ts';
+import { SarvamSpeechClient } from './sarvam/speech.ts';
+import { SarvamVisionClient } from './sarvam/vision.ts';
 import { buildApp } from './app.ts';
 
 loadDotEnv();
@@ -10,8 +12,18 @@ const sarvam = new SarvamClient({
   apiKey: config.sarvamApiKey,
   baseUrl: config.sarvamBaseUrl,
 });
+const speech = new SarvamSpeechClient({
+  apiKey: config.sarvamApiKey,
+  baseUrl: config.sarvamBaseUrl,
+  model: config.sttModel,
+});
+const vision = new SarvamVisionClient({
+  apiKey: config.sarvamApiKey,
+  baseUrl: config.sarvamBaseUrl,
+  model: config.visionModel,
+});
 
-const app = await buildApp({ store, config, sarvam }, { logger: true });
+const app = await buildApp({ store, config, sarvam, speech, vision }, { logger: true });
 
 const shutdown = async (signal: string): Promise<void> => {
   app.log.info({ signal }, 'Shutting down');

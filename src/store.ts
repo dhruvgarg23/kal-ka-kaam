@@ -7,11 +7,13 @@ import type { Plan } from './agent/schema.ts';
 import type {
   DraftRecord,
   EventRecord,
+  ExtractionResult,
   InputKind,
   InputRecord,
   JobKind,
   JobRecord,
   JobStatus,
+  PublicInput,
   StepRecord,
   TaskDetail,
   TaskRecord,
@@ -35,6 +37,12 @@ CREATE TABLE IF NOT EXISTS inputs (
   kind TEXT NOT NULL,
   raw_text TEXT,
   language TEXT,
+  media_key TEXT,
+  media_mime TEXT,
+  media_bytes INTEGER,
+  transcript TEXT,
+  extraction_json TEXT,
+  ingest_error TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -134,6 +142,27 @@ function mapWorkspace(row: Row): Workspace {
   };
 }
 
+function mapExtraction(value: unknown): ExtractionResult | null {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed) &&
+      typeof (parsed as ExtractionResult).fields === 'object' &&
+      (parsed as ExtractionResult).fields !== null &&
+      typeof (parsed as ExtractionResult).confidence === 'object' &&
+      (parsed as ExtractionResult).confidence !== null
+    ) {
+      return parsed as ExtractionResult;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function mapInput(row: Row): InputRecord {
   return {
     id: str(row.id),
@@ -141,7 +170,26 @@ function mapInput(row: Row): InputRecord {
     kind: str(row.kind) as InputKind,
     rawText: strOrNull(row.raw_text),
     language: strOrNull(row.language),
+    mediaKey: strOrNull(row.media_key),
+    mediaMime: strOrNull(row.media_mime),
+    mediaBytes: numOrNull(row.media_bytes),
+    transcript: strOrNull(row.transcript),
+    extraction: mapExtraction(row.extraction_json),
+    ingestError: strOrNull(row.ingest_error),
     createdAt: str(row.created_at),
+  };
+}
+
+export function toPublicInput(input: InputRecord): PublicInput {
+  return {
+    id: input.id,
+    kind: input.kind,
+    rawText: input.rawText,
+    language: input.language,
+    transcript: input.transcript,
+    extraction: input.extraction,
+    ingestError: input.ingestError,
+    createdAt: input.createdAt,
   };
 }
 
@@ -265,6 +313,23 @@ export interface ReplacePlanInput {
   degraded: boolean;
 }
 
+export interface UpdateInputIngestPatch {
+  transcript?: string | null;
+  language?: string | null;
+  extraction?: ExtractionResult | null;
+  ingestError?: string | null;
+}
+
+/** Columns added to `inputs` after Day 1; applied additively to existing databases. */
+const INPUT_MIGRATIONS: Array<[string, string]> = [
+  ['media_key', 'TEXT'],
+  ['media_mime', 'TEXT'],
+  ['media_bytes', 'INTEGER'],
+  ['transcript', 'TEXT'],
+  ['extraction_json', 'TEXT'],
+  ['ingest_error', 'TEXT'],
+];
+
 export class Store {
   private readonly db: DatabaseSync;
 
@@ -278,6 +343,18 @@ export class Store {
     }
     this.db.exec('PRAGMA foreign_keys = ON;');
     this.db.exec(SCHEMA);
+    this.migrate();
+  }
+
+  private migrate(): void {
+    const columns = new Set(
+      (this.db.prepare('PRAGMA table_info(inputs)').all() as Row[]).map((row) => str(row.name)),
+    );
+    for (const [name, type] of INPUT_MIGRATIONS) {
+      if (!columns.has(name)) {
+        this.db.exec(`ALTER TABLE inputs ADD COLUMN ${name} ${type}`);
+      }
+    }
   }
 
   close(): void {
@@ -351,21 +428,60 @@ export class Store {
     kind: InputKind;
     rawText?: string | null;
     language?: string | null;
+    mediaKey?: string | null;
+    mediaMime?: string | null;
+    mediaBytes?: number | null;
   }): InputRecord {
     const id = randomUUID();
     const now = new Date().toISOString();
     this.db
       .prepare(
-        `INSERT INTO inputs (id, workspace_id, kind, raw_text, language, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO inputs
+           (id, workspace_id, kind, raw_text, language, media_key, media_mime, media_bytes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, input.workspaceId, input.kind, input.rawText ?? null, input.language ?? null, now);
+      .run(
+        id,
+        input.workspaceId,
+        input.kind,
+        input.rawText ?? null,
+        input.language ?? null,
+        input.mediaKey ?? null,
+        input.mediaMime ?? null,
+        input.mediaBytes ?? null,
+        now,
+      );
     return this.getInput(id) as InputRecord;
   }
 
   getInput(id: string): InputRecord | null {
     const row = this.db.prepare('SELECT * FROM inputs WHERE id = ?').get(id) as Row | undefined;
     return row ? mapInput(row) : null;
+  }
+
+  updateInputIngest(id: string, patch: UpdateInputIngestPatch): InputRecord | null {
+    const sets: string[] = [];
+    const values: Array<string | null> = [];
+    if (patch.transcript !== undefined) {
+      sets.push('transcript = ?');
+      values.push(patch.transcript);
+    }
+    if (patch.language !== undefined) {
+      sets.push('language = ?');
+      values.push(patch.language);
+    }
+    if (patch.extraction !== undefined) {
+      sets.push('extraction_json = ?');
+      values.push(patch.extraction === null ? null : JSON.stringify(patch.extraction));
+    }
+    if (patch.ingestError !== undefined) {
+      sets.push('ingest_error = ?');
+      values.push(patch.ingestError);
+    }
+    if (sets.length > 0) {
+      this.db.prepare(`UPDATE inputs SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
+    }
+    return this.getInput(id);
   }
 
   createJob(input: { workspaceId: string; kind: JobKind; refId: string }): JobRecord {
@@ -586,11 +702,13 @@ export class Store {
   getTaskDetail(taskId: string, workspaceId: string): TaskDetail | null {
     const task = this.getTask(taskId);
     if (!task || task.workspaceId !== workspaceId) return null;
+    const input = task.inputId ? this.getInput(task.inputId) : null;
     return {
       task,
       steps: this.listSteps(taskId),
       drafts: this.listDrafts(taskId),
       events: this.listTaskEvents(taskId),
+      input: input ? toPublicInput(input) : null,
     };
   }
 }

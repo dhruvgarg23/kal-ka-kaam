@@ -1,5 +1,6 @@
 import type { Plan } from './schema.ts';
 import type { LanguageCode } from '../config.ts';
+import type { ExtractionResult } from '../types.ts';
 
 const SCRIPT_RULES: Array<[RegExp, LanguageCode]> = [
   [/[\u0900-\u097F]/, 'hi-IN'],
@@ -79,4 +80,137 @@ export function buildFallbackPlan(rawText: string, _now: Date = new Date()): Pla
     ],
     drafts: [],
   };
+}
+
+export type IngestFailureKind = 'voice' | 'document';
+
+/**
+ * Deterministic clarifying plan shown when speech-to-text or Vision Extract
+ * could not read an uploaded file. Asking a short question flips the task to
+ * needs_clarification via normalizePlan.
+ */
+export function buildIngestFailurePlan(
+  kind: IngestFailureKind,
+  language: LanguageCode = 'en-IN',
+): Plan {
+  if (kind === 'voice') {
+    return {
+      title: 'Could not read your voice note',
+      category: 'other',
+      language,
+      deadline_iso: '',
+      deadline_source: 'unknown',
+      deadline_confidence: 0,
+      amount_rupees: 0,
+      vendor: '',
+      why_it_matters: 'Typing one line about what you wanted to do still gets you a plan in under a minute.',
+      clarifying_questions: [
+        {
+          question: 'What did the voice note ask you to do?',
+          options: ['Pay a bill', 'Renew a document', 'Send a message'],
+        },
+      ],
+      steps: [
+        {
+          title: 'Type one line about what you wanted to do',
+          kind: 'do',
+          estimate_min: 2,
+          due_in_hours: 0,
+        },
+        {
+          title: 'Type any date, amount or name you remember',
+          kind: 'do',
+          estimate_min: 2,
+          due_in_hours: 1,
+        },
+        {
+          title: 'Re-record the voice note in a quieter place and upload it again',
+          kind: 'do',
+          estimate_min: 2,
+          due_in_hours: 2,
+        },
+      ],
+      drafts: [],
+    };
+  }
+  return {
+    title: 'Could not read your document',
+    category: 'other',
+    language,
+    deadline_iso: '',
+    deadline_source: 'unknown',
+    deadline_confidence: 0,
+    amount_rupees: 0,
+    vendor: '',
+    why_it_matters: 'Typing the main details from the document still gets you a ready plan in a minute.',
+    clarifying_questions: [
+      {
+        question: 'What is the document about?',
+        options: ['A bill to pay', 'A form or renewal', 'A notice or letter'],
+      },
+    ],
+    steps: [
+      {
+        title: 'Type the amount and due date from the document',
+        kind: 'do',
+        estimate_min: 2,
+        due_in_hours: 0,
+      },
+      {
+        title: 'Type who sent the document and any reference number',
+        kind: 'do',
+        estimate_min: 2,
+        due_in_hours: 1,
+      },
+      {
+        title: 'Retake the photo in good light and upload it again',
+        kind: 'check',
+        estimate_min: 2,
+        due_in_hours: 2,
+      },
+    ],
+    drafts: [],
+  };
+}
+
+export interface MediaFallbackHints {
+  language?: LanguageCode;
+  extraction?: ExtractionResult;
+}
+
+/**
+ * Deterministic fallback used when media was read successfully but planning
+ * failed. Carries over transcript/extraction language, vendor and amount.
+ */
+export function buildMediaFallbackPlan(
+  rawText: string,
+  hints: MediaFallbackHints = {},
+  now: Date = new Date(),
+): Plan {
+  const base = buildFallbackPlan(rawText, now);
+  const plan: Plan = {
+    ...base,
+    language: hints.language ?? base.language,
+  };
+
+  const extraction = hints.extraction;
+  if (extraction) {
+    const fields = extraction.fields;
+    const vendor = typeof fields.vendor === 'string' ? fields.vendor.trim().slice(0, 120) : '';
+    const amount =
+      typeof fields.amount_rupees === 'number' && Number.isFinite(fields.amount_rupees) && fields.amount_rupees > 0
+        ? fields.amount_rupees
+        : 0;
+    const documentType = typeof fields.document_type === 'string' ? fields.document_type.trim() : '';
+    if (vendor) plan.vendor = vendor;
+    if (amount > 0) plan.amount_rupees = amount;
+    const titleSource = vendor
+      ? `Review ${documentType || 'document'} from ${vendor}`
+      : documentType
+        ? `Review ${documentType}`
+        : 'Review uploaded document';
+    plan.title = titleSource.replace(/\s+/g, ' ').slice(0, 70);
+    plan.language = hints.language ?? 'en-IN';
+  }
+  return plan;
 }

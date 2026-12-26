@@ -1,8 +1,9 @@
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PUBLIC_DIR } from './config.ts';
+import { MAX_UPLOAD_BYTES, PUBLIC_DIR } from './config.ts';
 import type { AppDeps, RouteDeps } from './routes/deps.ts';
 import { registerSessionRoutes } from './routes/session.ts';
 import { registerInputRoutes } from './routes/inputs.ts';
@@ -33,6 +34,12 @@ export async function buildApp(
   });
 
   await app.register(cookie);
+  await app.register(multipart, {
+    limits: {
+      files: 1,
+      fileSize: MAX_UPLOAD_BYTES,
+    },
+  });
 
   const routeDeps: RouteDeps = {
     ...deps,
@@ -42,6 +49,9 @@ export async function buildApp(
           {
             store: deps.store,
             sarvam: deps.sarvam,
+            speech: deps.speech,
+            vision: deps.vision,
+            uploadDir: deps.config.uploadDir,
             model: deps.config.chatModel,
             reasoningEffort: deps.config.reasoningEffort,
             temperature: deps.config.temperature,
@@ -77,6 +87,26 @@ export async function buildApp(
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (reply.sent) return;
+    const code = (error as { code?: string }).code ?? '';
+    const isMultipart = String(request.headers['content-type'] ?? '')
+      .toLowerCase()
+      .includes('multipart/form-data');
+    if (isMultipart && (code === 'FST_REQ_FILE_TOO_LARGE' || error.statusCode === 413)) {
+      return sendError(
+        reply,
+        413,
+        'File is larger than 10 MB.',
+        'Send a smaller photo or PDF (under 10 MB), or a voice note of up to 30 seconds.',
+      );
+    }
+    if (isMultipart && code === 'FST_FILES_LIMIT') {
+      return sendError(
+        reply,
+        400,
+        'Send one file in the "file" field.',
+        'Only one file can be uploaded per request.',
+      );
+    }
     const statusCode =
       typeof error.statusCode === 'number' && error.statusCode >= 400 && error.statusCode <= 499
         ? error.statusCode

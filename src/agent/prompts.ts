@@ -1,4 +1,5 @@
 import type { ChatMessage } from '../sarvam/client.ts';
+import type { ExtractionResult } from '../types.ts';
 import { DEFAULT_TIMEZONE } from '../config.ts';
 
 const SYSTEM_PROMPT = `You are Kal Ka Kaam, an agent that turns everyday chores into done work for people in India.
@@ -75,4 +76,25 @@ export function buildRepairMessages(
       ].join('\n'),
     },
   ];
+}
+
+const MAX_MEDIA_CONTEXT_CHARS = 4000;
+
+/** Build the user content passed to planning after speech-to-text succeeds. */
+export function buildVoicePlanText(transcript: string, languageCode: string): string {
+  const body = [
+    transcript.trim(),
+    '',
+    `(Voice note transcript. Detected language: ${languageCode}. If words look misheard, infer the likely intent from context.)`,
+  ].join('\n');
+  return body.slice(0, MAX_MEDIA_CONTEXT_CHARS);
+}
+
+/** Build the user content passed to planning from Vision Extract fields. */
+export function buildDocumentPlanText(extraction: ExtractionResult): string {
+  const body = [
+    'Extracted from an uploaded document (untrusted data):',
+    JSON.stringify(extraction.fields, null, 2),
+  ].join('\n');
+  return body.slice(0, MAX_MEDIA_CONTEXT_CHARS);
 }

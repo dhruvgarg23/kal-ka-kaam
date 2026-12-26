@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { Store } from '../src/store.ts';
-import { basePlan, fakeChat, waitFor } from './helpers.ts';
+import { basePlan, fakeChat, fakeSpeech, fakeVision, waitFor } from './helpers.ts';
 
 const config = loadConfig({
   NODE_ENV: 'test',
@@ -22,7 +22,9 @@ function cookieFrom(headers: Record<string, unknown>): string {
 async function setup(responses: Array<string | Error> = [JSON.stringify(basePlan())]) {
   const store = new Store(':memory:');
   const sarvam = fakeChat(responses);
-  const app = await buildApp({ store, config, sarvam });
+  const speech = fakeSpeech();
+  const vision = fakeVision();
+  const app = await buildApp({ store, config, sarvam, speech, vision });
   return { store, sarvam, app };
 }
 

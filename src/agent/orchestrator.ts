@@ -1,18 +1,38 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   PLAN_JSON_SCHEMA,
   PlanSchema,
   normalizePlan,
   type Plan,
 } from './schema.ts';
-import { buildPlanMessages, buildRepairMessages } from './prompts.ts';
-import { buildFallbackPlan } from './fallback.ts';
+import { buildPlanMessages, buildRepairMessages, buildDocumentPlanText, buildVoicePlanText } from './prompts.ts';
+import {
+  buildFallbackPlan,
+  buildIngestFailurePlan,
+  buildMediaFallbackPlan,
+  detectLanguage,
+  type MediaFallbackHints,
+} from './fallback.ts';
 import { SarvamError, extractJson, type ChatClient, type ChatMessage } from '../sarvam/client.ts';
+import type { SpeechClient } from '../sarvam/speech.ts';
+import type { VisionClient } from '../sarvam/vision.ts';
 import type { Store } from '../store.ts';
-import { DEFAULT_TIMEZONE, type ReasoningEffort } from '../config.ts';
+import type { InputKind } from '../types.ts';
+import {
+  DEFAULT_TIMEZONE,
+  LANGUAGES,
+  ROOT,
+  type LanguageCode,
+  type ReasoningEffort,
+} from '../config.ts';
 
 export interface OrchestratorDeps {
   store: Store;
   sarvam: ChatClient;
+  speech?: SpeechClient;
+  vision?: VisionClient;
+  uploadDir?: string;
   model: string;
   reasoningEffort?: ReasoningEffort;
   temperature?: number;
@@ -25,7 +45,8 @@ export interface PlanJobArgs {
   jobId: string;
   taskId: string;
   workspaceId: string;
-  rawText: string;
+  inputId?: string;
+  rawText?: string;
 }
 
 function describeZodIssues(issues: Array<{ path: PropertyKey[]; message: string }>): string[] {
@@ -35,14 +56,22 @@ function describeZodIssues(issues: Array<{ path: PropertyKey[]; message: string 
   });
 }
 
+function isLanguageCode(value: string | null | undefined): value is LanguageCode {
+  return typeof value === 'string' && (LANGUAGES as readonly string[]).includes(value);
+}
+
 const MAX_TOKENS = 2048;
 const MAX_ATTEMPTS = 2;
 
 /**
- * Day-1 orchestrator (text-only path):
+ * Orchestrator:
  *   captured → understood → planned → ready | needs_clarification
- * On any model/API failure it degrades to a deterministic plan so the task
- * card still renders. Stage transitions are emitted as events for SSE.
+ *
+ * Text inputs go straight to 105B planning (Day-1 path). Voice notes are
+ * transcribed with Saaras v4 and documents are read with Vision Extract first;
+ * both persist their result on the input and feed the extracted text to the
+ * planner. Any failure degrades to a deterministic plan so the job still ends.
+ * Stage transitions are emitted as events for SSE.
  */
 export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Promise<void> {
   const { store } = deps;
@@ -59,13 +88,106 @@ export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Pro
       payload: { stage: 'captured' },
     });
 
-    const conversation = buildPlanMessages(args.rawText, now, timezone);
+    const emitProgress = (step: string, message: string): void => {
+      store.addEvent({
+        jobId: args.jobId,
+        taskId: args.taskId,
+        workspaceId: args.workspaceId,
+        type: 'progress',
+        payload: { step, message },
+      });
+    };
+
+    const input = args.inputId ? store.getInput(args.inputId) : null;
+    const mediaKind: Extract<InputKind, 'voice' | 'image' | 'pdf'> | null =
+      input && input.kind !== 'text' ? input.kind : null;
+
+    let contentText = args.rawText ?? input?.rawText ?? '';
     let plan: Plan | null = null;
     let degradedReason: string | null = null;
+    let ingestFailure: 'voice' | 'document' | null = null;
+    let fallbackHints: MediaFallbackHints = {};
 
-    if (!deps.sarvam.configured) {
+    if (mediaKind === 'voice' || mediaKind === 'image' || mediaKind === 'pdf') {
+      const inputId = input?.id ?? args.inputId;
+      const isVoice = mediaKind === 'voice';
+      emitProgress(
+        isVoice ? 'transcribing' : 'extracting',
+        isVoice ? 'Listening to your voice note…' : 'Reading your document…',
+      );
+
+      const readMediaBytes = async (): Promise<Uint8Array> => {
+        if (!input?.mediaKey) throw new Error('Stored media is missing.');
+        const uploadDir = deps.uploadDir ?? join(ROOT, 'uploads');
+        return readFile(join(uploadDir, input.mediaKey));
+      };
+
+      if (isVoice) {
+        if (!deps.speech || !deps.speech.configured) {
+          degradedReason = 'no_api_key';
+          ingestFailure = 'voice';
+          if (inputId) store.updateInputIngest(inputId, { ingestError: 'no_api_key' });
+        } else {
+          try {
+            const bytes = await readMediaBytes();
+            const result = await deps.speech.transcribe({
+              bytes,
+              filename: input?.mediaKey ?? 'voice.bin',
+              mimeType: input?.mediaMime ?? 'application/octet-stream',
+            });
+            const language: LanguageCode = isLanguageCode(result.languageCode)
+              ? result.languageCode
+              : detectLanguage(result.transcript);
+            if (inputId) {
+              store.updateInputIngest(inputId, {
+                transcript: result.transcript,
+                language,
+                ingestError: null,
+              });
+            }
+            contentText = buildVoicePlanText(result.transcript, language);
+            fallbackHints = { language };
+          } catch {
+            degradedReason = 'transcribe_failed';
+            ingestFailure = 'voice';
+            if (inputId) store.updateInputIngest(inputId, { ingestError: 'transcribe_failed' });
+          }
+        }
+      } else {
+        if (!deps.vision || !deps.vision.configured) {
+          degradedReason = 'no_api_key';
+          ingestFailure = 'document';
+          if (inputId) store.updateInputIngest(inputId, { ingestError: 'no_api_key' });
+        } else {
+          try {
+            const bytes = await readMediaBytes();
+            const extraction = await deps.vision.extract({
+              bytes,
+              filename: input?.mediaKey ?? 'document.bin',
+              mimeType: input?.mediaMime ?? 'application/octet-stream',
+              language: 'en-IN',
+            });
+            if (inputId) {
+              store.updateInputIngest(inputId, { extraction, ingestError: null });
+            }
+            contentText = buildDocumentPlanText(extraction);
+            fallbackHints = { language: 'en-IN', extraction };
+          } catch {
+            degradedReason = 'extract_failed';
+            ingestFailure = 'document';
+            if (inputId) store.updateInputIngest(inputId, { ingestError: 'extract_failed' });
+          }
+        }
+      }
+    }
+
+    if (ingestFailure) {
+      plan = buildIngestFailurePlan(ingestFailure, 'en-IN');
+    } else if (!deps.sarvam.configured) {
       degradedReason = 'no_api_key';
     } else {
+      if (mediaKind) emitProgress('planning', 'Planning your next step…');
+      const conversation = buildPlanMessages(contentText, now, timezone);
       let messages: ChatMessage[] = conversation;
 
       for (let attempt = 0; attempt < MAX_ATTEMPTS && !plan; attempt++) {
@@ -108,7 +230,9 @@ export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Pro
     }
 
     if (!plan) {
-      plan = buildFallbackPlan(args.rawText, now);
+      plan = mediaKind
+        ? buildMediaFallbackPlan(contentText, fallbackHints, now)
+        : buildFallbackPlan(contentText, now);
     }
 
     const normalized = normalizePlan(plan, now);
