@@ -25,6 +25,9 @@ export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
 export const COOKIE_NAME = 'kk_sid';
 export const MAX_TEXT_CHARS = 4000;
 export const DEFAULT_CHAT_MODEL = 'sarvam-105b';
+export const DEFAULT_STT_MODEL = 'saaras:v4';
+export const DEFAULT_VISION_MODEL = 'sarvam-vision-v1';
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 export function loadDotEnv(path = join(ROOT, '.env')): void {
   if (!existsSync(path)) return;
@@ -57,9 +60,12 @@ export interface AppConfig {
   sarvamApiKey: string;
   sarvamBaseUrl: string;
   chatModel: string;
+  sttModel: string;
+  visionModel: string;
   reasoningEffort: ReasoningEffort;
   temperature: number;
   dbPath: string;
+  uploadDir: string;
   nodeEnv: string;
   cookieSecure: boolean;
 }
@@ -82,9 +88,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     sarvamApiKey: (env.SARVAM_API_KEY ?? env.SARVAM_API_SUBSCRIPTION_KEY ?? '').trim(),
     sarvamBaseUrl: (env.SARVAM_BASE_URL ?? 'https://api.sarvam.ai').replace(/\/+$/, ''),
     chatModel: env.SARVAM_CHAT_MODEL ?? DEFAULT_CHAT_MODEL,
+    sttModel: env.SARVAM_STT_MODEL?.trim() || DEFAULT_STT_MODEL,
+    visionModel: env.SARVAM_VISION_MODEL?.trim() || DEFAULT_VISION_MODEL,
     reasoningEffort: parseReasoning(env.SARVAM_REASONING_EFFORT),
     temperature: Number.isFinite(temperature) ? temperature : 0.2,
     dbPath: env.DATABASE_PATH ?? join(ROOT, 'data', 'kk.db'),
+    uploadDir: env.UPLOAD_DIR?.trim() || join(ROOT, 'uploads'),
     nodeEnv,
     cookieSecure: env.COOKIE_SECURE === 'true' || (nodeEnv === 'production' && env.COOKIE_SECURE !== 'false'),
   };

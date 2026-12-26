@@ -1,5 +1,8 @@
-import type { FastifyInstance } from 'fastify';
-import { DEFAULT_TIMEZONE, LANGUAGES, MAX_TEXT_CHARS } from '../config.ts';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { readFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import { DEFAULT_TIMEZONE, LANGUAGES, MAX_TEXT_CHARS, PUBLIC_DIR } from '../config.ts';
+import { sendError } from '../http.ts';
 import type { RouteDeps } from './deps.ts';
 import { ensureWorkspace } from './workspace.ts';
 
@@ -7,33 +10,76 @@ export interface SampleInput {
   id: string;
   label: string;
   note: string;
-  text: string;
+  kind: 'text' | 'image' | 'voice' | 'pdf';
+  text?: string;
+  assetUrl?: string;
+  filename?: string;
+  mimeType?: string;
 }
 
-/**
- * Day-1 text versions of the three demo inputs.
- * Day 2 swaps the first two for a bill image and a voice note.
- */
 export const SAMPLES: SampleInput[] = [
   {
     id: 'electricity-bill',
     label: 'Electricity bill',
-    note: 'Hinglish text today, bill photo in the full version',
-    text: 'Mera BESCOM electricity bill aa gaya hai. Amount ₹1,240 hai aur due date 27 December 2026 hai. Mujhe ye bill pay karna hai aur receipt save karna hai.',
+    note: 'Bill photo → payment plan, due date and receipt reminder',
+    kind: 'image',
+    assetUrl: '/samples/bill.png',
+    filename: 'bescom-bill.png',
+    mimeType: 'image/png',
   },
   {
     id: 'lic-renewal',
     label: 'LIC renewal',
-    note: 'Hinglish text today, voice note in the full version',
-    text: 'Mujhe LIC premium agle hafte tak renew karna hai. Policy number 123456789. Kaunse documents chahiye aur kya steps hain?',
+    note: 'Voice note in Hinglish → document checklist',
+    kind: 'voice',
+    assetUrl: '/samples/lic-renewal.wav',
+    filename: 'lic-renewal.wav',
+    mimeType: 'audio/wav',
   },
   {
     id: 'landlord-tap',
     label: 'Landlord message',
-    note: 'Hinglish — good for checking the polite draft',
+    note: 'Hinglish text → polite message draft',
+    kind: 'text',
     text: 'Landlord ko polite message karna hai ki bathroom ka tap do din se leak ho raha hai. Please kal tak theek karwa dijiye.',
   },
 ];
+
+const SAMPLE_FILENAME_RE = /^[a-z0-9][a-z0-9._-]*$/;
+
+const SAMPLE_CONTENT_TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.pdf': 'application/pdf',
+};
+
+async function serveSample(reply: FastifyReply, rawName: string): Promise<FastifyReply> {
+  if (!SAMPLE_FILENAME_RE.test(rawName)) {
+    return sendError(reply, 404, 'Sample not found.');
+  }
+  const ext = extname(rawName).toLowerCase();
+  const contentType = SAMPLE_CONTENT_TYPES[ext];
+  if (!contentType) {
+    return sendError(reply, 404, 'Sample not found.');
+  }
+  try {
+    const body = await readFile(join(PUBLIC_DIR, 'samples', rawName));
+    return reply
+      .code(200)
+      .header('content-type', contentType)
+      .header('x-content-type-options', 'nosniff')
+      .header('cache-control', 'public, max-age=3600')
+      .send(body);
+  } catch {
+    return sendError(reply, 404, 'Sample not found.');
+  }
+}
 
 export function registerMetaRoutes(app: FastifyInstance, deps: RouteDeps): void {
   app.get('/api/health', async () => ({
@@ -55,5 +101,10 @@ export function registerMetaRoutes(app: FastifyInstance, deps: RouteDeps): void 
   app.get('/api/samples', async (request, reply) => {
     ensureWorkspace(request, reply, deps);
     return { samples: SAMPLES };
+  });
+
+  app.get('/samples/:file', async (request, reply) => {
+    const params = request.params as { file?: string };
+    return serveSample(reply, params.file ?? '');
   });
 }

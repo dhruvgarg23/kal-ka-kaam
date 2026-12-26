@@ -22,12 +22,36 @@ export interface Workspace {
   createdAt: string;
 }
 
+export interface ExtractionResult {
+  fields: Record<string, string | number | null>;
+  confidence: Record<string, number>;
+  status: string;
+}
+
 export interface InputRecord {
   id: string;
   workspaceId: string;
   kind: InputKind;
   rawText: string | null;
   language: string | null;
+  mediaKey: string | null;
+  mediaMime: string | null;
+  mediaBytes: number | null;
+  transcript: string | null;
+  extraction: ExtractionResult | null;
+  ingestError: string | null;
+  createdAt: string;
+}
+
+/** Public projection of an input that never exposes media keys or filesystem paths. */
+export interface PublicInput {
+  id: string;
+  kind: InputKind;
+  rawText: string | null;
+  language: string | null;
+  transcript: string | null;
+  extraction: ExtractionResult | null;
+  ingestError: string | null;
   createdAt: string;
 }
 
@@ -101,4 +125,5 @@ export interface TaskDetail {
   steps: StepRecord[];
   drafts: DraftRecord[];
   events: EventRecord[];
+  input: PublicInput | null;
 }

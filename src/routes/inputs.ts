@@ -1,7 +1,11 @@
-import type { FastifyInstance } from 'fastify';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { MAX_TEXT_CHARS } from '../config.ts';
+import { MAX_TEXT_CHARS, MAX_UPLOAD_BYTES } from '../config.ts';
 import { firstIssueMessage, sendError } from '../http.ts';
+import { sniffMedia } from '../media.ts';
 import type { RouteDeps } from './deps.ts';
 import { ensureWorkspace } from './workspace.ts';
 
@@ -11,20 +15,127 @@ const TextInputSchema = z
   })
   .strict();
 
+const UPLOAD_TOO_LARGE_HINT =
+  'Send a smaller photo or PDF (under 10 MB), or a voice note of up to 30 seconds.';
+const UNSUPPORTED_HINT =
+  'Send a PNG/JPEG/TIFF image, a PDF, or an audio file (WAV, MP3, M4A, OGG/WebM, FLAC).';
+const MISSING_FILE_MESSAGE = 'Send one file in the "file" field.';
+
 function placeholderTitle(rawText: string): string {
   const firstLine = rawText.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? 'New task';
   return firstLine.replace(/\s+/g, ' ').slice(0, 70);
 }
 
+function sendMultipartError(reply: FastifyReply, err: unknown): FastifyReply {
+  const code = (err as { code?: string }).code ?? '';
+  const status = (err as { statusCode?: number }).statusCode ?? 0;
+  if (code === 'FST_REQ_FILE_TOO_LARGE' || status === 413) {
+    return sendError(reply, 413, 'File is larger than 10 MB.', UPLOAD_TOO_LARGE_HINT);
+  }
+  if (code === 'FST_FILES_LIMIT') {
+    return sendError(reply, 400, MISSING_FILE_MESSAGE, 'Only one file can be uploaded per request.');
+  }
+  return sendError(
+    reply,
+    400,
+    'Could not read the upload.',
+    'Send one file in the "file" field using multipart/form-data.',
+  );
+}
+
+async function handleMultipartInput(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  deps: RouteDeps,
+): Promise<FastifyReply> {
+  let fileBuffer: Buffer | null = null;
+  let wrongField = false;
+  try {
+    for await (const part of request.parts()) {
+      if (part.type === 'file') {
+        if (part.fieldname !== 'file') {
+          wrongField = true;
+          await part.toBuffer();
+          continue;
+        }
+        fileBuffer = await part.toBuffer();
+      }
+      // Non-file fields are optional and ignored.
+    }
+  } catch (err) {
+    return sendMultipartError(reply, err);
+  }
+
+  if (!fileBuffer || wrongField) {
+    return sendError(reply, 400, MISSING_FILE_MESSAGE);
+  }
+  if (fileBuffer.length === 0) {
+    return sendError(
+      reply,
+      400,
+      'The file is empty.',
+      'Choose a photo, PDF or voice note that has some content.',
+    );
+  }
+  if (fileBuffer.length > MAX_UPLOAD_BYTES) {
+    return sendError(reply, 413, 'File is larger than 10 MB.', UPLOAD_TOO_LARGE_HINT);
+  }
+
+  // Kind is determined only from the file bytes, never from client MIME or filename.
+  const sniffed = sniffMedia(fileBuffer);
+  if (!sniffed) {
+    return sendError(reply, 415, 'Unsupported file type.', UNSUPPORTED_HINT);
+  }
+
+  const workspace = ensureWorkspace(request, reply, deps);
+  const uploadDir = deps.config.uploadDir;
+  await mkdir(uploadDir, { recursive: true });
+  const mediaKey = `${randomUUID()}.${sniffed.ext}`;
+  await writeFile(join(uploadDir, mediaKey), fileBuffer);
+
+  const input = deps.store.createInput({
+    workspaceId: workspace.id,
+    kind: sniffed.kind,
+    rawText: null,
+    language: null,
+    mediaKey,
+    mediaMime: sniffed.mime,
+    mediaBytes: fileBuffer.length,
+  });
+  const task = deps.store.createTask({
+    workspaceId: workspace.id,
+    inputId: input.id,
+    title: sniffed.kind === 'voice' ? 'Voice note' : 'Photo or PDF',
+  });
+  const job = deps.store.createJob({
+    workspaceId: workspace.id,
+    kind: 'plan',
+    refId: task.id,
+  });
+
+  deps.schedulePlanJob({
+    jobId: job.id,
+    taskId: task.id,
+    workspaceId: workspace.id,
+    inputId: input.id,
+  });
+
+  return reply.code(202).send({ inputId: input.id, taskId: task.id, jobId: job.id });
+}
+
 export function registerInputRoutes(app: FastifyInstance, deps: RouteDeps): void {
   app.post('/api/inputs', async (request, reply) => {
     const contentType = String(request.headers['content-type'] ?? '');
-    if (!contentType.toLowerCase().includes('application/json')) {
+    const normalizedType = contentType.toLowerCase();
+    if (normalizedType.includes('multipart/form-data')) {
+      return handleMultipartInput(request, reply, deps);
+    }
+    if (!normalizedType.includes('application/json')) {
       return sendError(
         reply,
         415,
-        'Day 1 accepts JSON text input only.',
-        'Send { "text": "..." } with content-type application/json. Voice notes, images and PDFs arrive on Day 2.',
+        'Unsupported content type.',
+        'Send { "text": "..." } with content-type application/json, or upload one file with content-type multipart/form-data.',
       );
     }
 
@@ -57,6 +168,7 @@ export function registerInputRoutes(app: FastifyInstance, deps: RouteDeps): void
       jobId: job.id,
       taskId: task.id,
       workspaceId: workspace.id,
+      inputId: input.id,
       rawText,
     });
 
