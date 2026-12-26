@@ -1,23 +1,28 @@
 # Kal Ka Kaam
 
-**Tomorrow's work, done today.** Kal Ka Kaam is a multilingual agent that turns everyday chores into done work: tell it what you've been putting off, and it understands the messy input, plans the next step and drafts the boring reply in your language.
+**Tomorrow's work, done today.** Kal Ka Kaam is a multilingual agent that turns everyday chores into done work: tell it what you've been putting off — type it, upload a bill photo/PDF or record a voice note — and it understands the messy input, plans the next step and drafts the boring reply in your language.
 
 Built solo for the **Sarvam Year-End Hackathon 2026 · Track 5 — Stop Procrastinating** (Dec 25–30, 2026).
 
-> **Status — Day 1 of 5:** working text-in → plan-out flow on Sarvam 105B with a single-screen web UI. Image/PDF and voice input, calendar reminders, voice nudges, live deployment and more languages are planned for Days 2–4.
+> **Status — Day 2 of 5:** text, bill photo/PDF and voice-note inputs now run end-to-end on Sarvam 105B, Sarvam Vision Extract and Saaras v4, with a capture UI, live progress and a deploy-ready Docker image + CI. Calendar files, voice nudges, more languages and the live URL are planned for Days 3–4.
 
 ---
 
 ## What works today
 
-- Single-screen web app at `/` — no signup, no framework, no build step.
+- Single-screen responsive web app at `/` — no signup, no framework, no build step.
 - Anonymous workspace scoped by an `httpOnly` cookie; optional contact fields.
-- Text input (up to 4,000 characters) in English, Hinglish, Hindi or other Indian scripts.
-- Three one-click demo inputs: electricity bill, LIC renewal, landlord message.
-- **Sarvam 105B** turns the raw text into a structured plan: title, category, language, deadline, amount, vendor, steps and optional ready-to-use drafts.
-- Live progress in the UI, a task card with steps and copyable drafts, and mark done / undo.
-- Graceful degraded mode: if Sarvam is unavailable or returns unusable output, a fallback plan is shown and clearly marked.
-- SQLite persistence via Node's built-in `node:sqlite` at `data/kk.db` (gitignored).
+- **Type** a chore (up to 4,000 characters) in English, Hinglish, Hindi or other Indian scripts.
+- **Photo / PDF** upload (PNG, JPEG, TIFF, PDF; up to 10 MB) — Sarvam **Vision Extract** (`sarvam-vision-v1`) reads the vendor, amount, due date, reference number and action required, then shows what it read with per-field confidence.
+- **Voice note** — record up to 30 seconds in the browser or upload audio (WAV, MP3, M4A, OGG/WebM, FLAC; up to 10 MB) — **Saaras v4** (`saaras:v4`) transcribes it, auto-detects the language, and the transcript is shown alongside the plan.
+- Three one-click demo inputs: an electricity bill photo, a LIC renewal voice note and a landlord message in Hinglish.
+- **Sarvam 105B** turns the input (text, transcript or extracted document fields) into a structured plan: title, category, language, deadline, amount, vendor, steps and optional ready-to-use drafts.
+- Live progress: the UI streams stage changes plus "Listening to your voice note…" / "Reading your document…" updates as the job runs, then renders the task card with steps, copyable drafts and mark done / undo.
+- Graceful degraded mode:
+  - if Sarvam is unavailable, a deterministic fallback plan is shown and clearly marked;
+  - if a voice note or document cannot be read, the task still completes with a safe plan and quick clarifying questions instead of failing.
+- Upload bytes are validated by magic bytes (never by client type/filename), stored under a random filename, and kept out of git.
+- SQLite persistence via Node's built-in `node:sqlite` at `data/kk.db` (gitignored); existing databases migrate additively on startup.
 
 ---
 
@@ -39,10 +44,10 @@ There is no build step. `npm start` runs `node src/server.ts`.
 |---|---|
 | `npm start` | Start the server on `http://127.0.0.1:3000` |
 | `npm run dev` | Same, with `node --watch` auto-restart |
-| `npm test` | 31 tests with `node --test` (no network, in-memory SQLite) |
+| `npm test` | 68 tests with `node --test` (offline, in-memory SQLite, fake Sarvam clients) |
 | `npm run typecheck` | `tsc --noEmit` |
 
-Without `SARVAM_API_KEY`, every task still produces a plan from the deterministic fallback and is marked degraded.
+Without `SARVAM_API_KEY`, text inputs still produce a deterministic fallback plan; voice/document uploads end in a guided fallback instead of failing. Both are marked degraded.
 
 ### Configuration
 
@@ -50,12 +55,15 @@ Environment variables are loaded from `.env` in the repo root (existing environm
 
 | Variable | Default | Notes |
 |---|---|---|
-| `SARVAM_API_KEY` | — | Required for real planning. Never committed. |
-| `PORT` / `HOST` | `3000` / `127.0.0.1` | Server bind address. |
+| `SARVAM_API_KEY` | — | Required for real planning, transcription and extraction. Never committed. |
+| `PORT` / `HOST` | `3000` / `127.0.0.1` | Server bind address. Use `HOST=0.0.0.0` in containers. |
 | `NODE_ENV` | `development` | `production` enables secure cookies unless overridden. |
-| `COOKIE_SECURE` | `false` | Set `true` behind HTTPS. |
+| `COOKIE_SECURE` | `false` | Set `true` behind HTTPS; set `false` for plain-HTTP local Docker runs. |
 | `DATABASE_PATH` | `data/kk.db` | SQLite file; created automatically. |
-| `SARVAM_CHAT_MODEL` | `sarvam-105b` | Sarvam chat model. |
+| `UPLOAD_DIR` | `uploads` | Where uploaded voice notes and documents are stored (created automatically). |
+| `SARVAM_CHAT_MODEL` | `sarvam-105b` | Sarvam chat model for planning. |
+| `SARVAM_STT_MODEL` | `saaras:v4` | Sarvam speech-to-text model. |
+| `SARVAM_VISION_MODEL` | `sarvam-vision-v1` | Sarvam Vision Extract model. |
 | `SARVAM_REASONING_EFFORT` | `low` | `off`, `low`, `medium`, `high`. |
 | `SARVAM_TEMPERATURE` | `0.2` | Lower is more consistent for structured output. |
 
@@ -63,33 +71,49 @@ Environment variables are loaded from `.env` in the repo root (existing environm
 
 ## Sarvam usage
 
-Day 1 uses **Sarvam 105B** via `POST https://api.sarvam.ai/v2/chat/completions` with a strict JSON schema response format and the API key in the `api-subscription-key` header.
+- **Sarvam 105B** (`POST /v2/chat/completions`, strict JSON-schema response format) produces the structured task plan from text, a voice transcript or extracted document fields. The adapter validates output, repairs invalid JSON once, retries transient 429/5xx errors and fails fast with actionable hints on auth/credit errors.
+- **Sarvam Vision Extract** (`sarvam-vision-v1`, `POST /doc-ai/v1/job/extract`) runs an async extraction job on bill photos and PDFs with a typed schema (`document_type`, `vendor`, `amount_rupees`, `due_date`, `reference_number`, `action_required`, `summary`), polls job status, then reads normalized fields and per-field confidence from the results.
+- **Saaras v4** (`saaras:v4`, `POST /speech-to-text`, `mode=transcribe`, `language_code=unknown`) transcribes voice notes up to 30 seconds and auto-detects the language. Longer audio is not chunked; the UI limits recordings to 30 seconds.
 
-The adapter validates the model output, retries transient rate limits/server errors, and fails fast with actionable hints on auth/credit errors. Invalid output is given one repair attempt before falling back.
-
-The full product will add more Sarvam products for bills/PDFs, voice notes, voice reminders and Indian-language support.
+All calls use the `api-subscription-key` header from server-side env only. Upstream errors are mapped into the app's error envelope; `402` out-of-credits fails fast with a clear hint.
 
 ---
 
 ## API
 
-All endpoints return JSON. Errors use `{ "error": { "status": 400, "message": "...", "hint"?: "..." } }`.
+All endpoints return JSON (except static files, sample assets and SSE). Errors use `{ "error": { "status": 400, "message": "...", "hint"?: "..." } }`.
 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/health` | Liveness, DB check, whether a Sarvam key is configured |
 | `GET` | `/api/config` | Chat model, supported language codes, max input length |
-| `GET` | `/api/samples` | The three demo inputs |
+| `GET` | `/api/samples` | The three demo inputs (bill photo, voice note, text) with asset URLs |
+| `GET` | `/samples/:file` | Serves the public demo assets from `public/samples/` |
 | `GET` | `/api/session` | Get (or create) the anonymous workspace; sets `kk_sid` cookie |
 | `PATCH` | `/api/session` | Optional `email`, `phone`, `defaultLanguage`, `timezone` |
-| `POST` | `/api/inputs` | `{ "text": "..." }` → `202 { inputId, taskId, jobId }`; starts a plan job |
+| `POST` | `/api/inputs` | JSON `{ "text": "..." }` or `multipart/form-data` with one `file` (image/PDF/audio) → `202 { inputId, taskId, jobId }` |
 | `GET` | `/api/jobs/:id` | Job status plus event log |
 | `GET` | `/api/jobs/:id/events` | SSE stream of job events until the job finishes |
 | `GET` | `/api/tasks` | Recent tasks in the workspace |
-| `GET` | `/api/tasks/:id` | Task + steps + drafts + event history |
+| `GET` | `/api/tasks/:id` | Task + steps + drafts + events + `input` (transcript / extraction) |
 | `PATCH` | `/api/tasks/:id` | `{ "status": "done" \| "ready" }` or `{ "title": "..." }` |
 
-`POST /api/inputs` currently accepts `application/json` text only; other input types return `415` with a hint.
+`POST /api/inputs` limits: one file per request, 10 MB max, file kind detected from magic bytes only. Errors use the envelope: `400` missing/empty file, `413` too large, `415` unsupported type or content type.
+
+Job events include the stage sequence `captured → understood → planned → ready` (or `needs_clarification` on `ready`), optional `degraded`, and media-only `progress` events (`transcribing`, `extracting`, `planning`) with a human-readable message.
+
+---
+
+## Deploy
+
+The app ships as **one container plus one persistent volume** at `/app/data` (SQLite database + uploads). See [deploy/README.md](./deploy/README.md) for the Dockerfile, env table and host notes, and [.github/workflows/ci.yml](./.github/workflows/ci.yml) for the Node 24 typecheck + test workflow.
+
+```bash
+docker build -t kal-ka-kaam .
+docker run -d -p 3000:3000 --env-file .env -v kk-data:/app/data kal-ka-kaam
+```
+
+**Live link:** pending host choice.
 
 ---
 
@@ -99,16 +123,26 @@ All endpoints return JSON. Errors use `{ "error": { "status": 400, "message": ".
 .
 ├── src/
 │   ├── server.ts              # entry point
-│   ├── app.ts                 # Fastify app, static files, error envelope
+│   ├── app.ts                 # Fastify app, multipart/static files, error envelope
 │   ├── config.ts              # env loading + typed config
-│   ├── store.ts               # SQLite schema + repositories
+│   ├── store.ts               # SQLite schema + additive migrations + repositories
 │   ├── types.ts               # shared types
+│   ├── media.ts               # magic-byte media sniffing
 │   ├── http.ts                # error helpers
-│   ├── sarvam/client.ts       # Sarvam chat client
-│   ├── agent/                 # plan schema, prompts, orchestrator, fallback
-│   └── routes/                # session, inputs, tasks, meta
-├── public/                    # single-page frontend (no framework)
-├── test/                      # 31 tests
+│   ├── sarvam/
+│   │   ├── client.ts          # Sarvam 105B chat client
+│   │   ├── speech.ts          # Saaras v4 speech-to-text client
+│   │   ├── vision.ts          # Sarvam Vision Extract async client
+│   │   └── http.ts            # shared retry/error mapping
+│   ├── agent/                 # plan schema, prompts, orchestrator, fallbacks
+│   └── routes/                # session, inputs, tasks, meta, samples
+├── public/
+│   ├── index.html / app.js / styles.css   # single-page frontend (no framework)
+│   └── samples/               # bill.png, lic-renewal.wav demo assets
+├── test/                      # 68 offline tests
+├── deploy/README.md           # deployment guide
+├── Dockerfile / .dockerignore
+├── .github/workflows/ci.yml
 ├── .env.example
 └── package.json
 ```
@@ -118,12 +152,12 @@ All endpoints return JSON. Errors use `{ "error": { "status": 400, "message": ".
 ## Roadmap
 
 - [x] **Day 1 — Dec 25:** public repo, Fastify skeleton, Sarvam 105B text → structured plan, single-screen UI, tests.
-- [ ] **Day 2 — Dec 26:** bill photos and PDFs, voice notes, live deployment.
-- [ ] **Day 3 — Dec 27:** calendar files, voice reminders, more languages.
+- [x] **Day 2 — Dec 26:** bill photo/PDF extraction (Vision Extract), voice notes (Saaras v4), capture UI with live progress and source display, upload security, Dockerfile + CI (live deploy pending host choice).
+- [ ] **Day 3 — Dec 27:** calendar `.ics` files, voice reminders, more languages.
 - [ ] **Day 4 — Dec 28:** polish, demo video, optional voice-call reminder.
 - [ ] **Day 5 — Dec 29–30:** freeze, fixes, final submission.
 
-**Live link:** coming on Days 2–3.
+**Live link:** coming on Days 3–4.
 
 ---
 
