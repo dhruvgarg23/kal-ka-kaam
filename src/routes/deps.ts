@@ -2,6 +2,7 @@ import type { AppConfig } from '../config.ts';
 import type { ChatClient } from '../sarvam/client.ts';
 import type { SpeechClient } from '../sarvam/speech.ts';
 import type { VisionClient } from '../sarvam/vision.ts';
+import type { TranslateClient } from '../sarvam/translate.ts';
 import type { Store } from '../store.ts';
 import type { PlanJobArgs } from '../agent/orchestrator.ts';
 
@@ -11,6 +12,7 @@ export interface AppDeps {
   sarvam: ChatClient;
   speech: SpeechClient;
   vision: VisionClient;
+  translate?: TranslateClient;
 }
 
 export interface RouteDeps extends AppDeps {

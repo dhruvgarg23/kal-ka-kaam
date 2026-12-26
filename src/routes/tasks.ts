@@ -1,6 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { LANGUAGES, type LanguageCode } from '../config.ts';
 import { firstIssueMessage, sendError } from '../http.ts';
+import { SarvamError } from '../sarvam/client.ts';
+import type { TaskDetail } from '../types.ts';
 import type { RouteDeps } from './deps.ts';
 import { ensureWorkspace } from './workspace.ts';
 
@@ -14,7 +17,32 @@ const TaskPatchSchema = z
     message: 'Provide status or title.',
   });
 
+const TaskTranslateSchema = z
+  .object({
+    targetLanguage: z.enum(LANGUAGES),
+  })
+  .strict();
+
+const MAX_TRANSLATE_CACHE = 100;
+
+async function translateSafe(
+  deps: RouteDeps,
+  text: string | null | undefined,
+  targetLanguage: LanguageCode,
+): Promise<string> {
+  if (!text || !text.trim() || !deps.translate) return text ?? '';
+  const res = await deps.translate.translate({
+    text,
+    targetLanguage,
+    sourceLanguage: 'auto',
+    mode: 'modern-colloquial',
+  });
+  return res.translatedText || text;
+}
+
 export function registerTaskRoutes(app: FastifyInstance, deps: RouteDeps): void {
+  const translateCache = new Map<string, TaskDetail>();
+
   app.get('/api/tasks', async (request, reply) => {
     const workspace = ensureWorkspace(request, reply, deps);
     return { tasks: deps.store.listTasks(workspace.id) };
@@ -26,6 +54,105 @@ export function registerTaskRoutes(app: FastifyInstance, deps: RouteDeps): void 
     const detail = deps.store.getTaskDetail(id, workspace.id);
     if (!detail) return sendError(reply, 404, 'Task not found.');
     return detail;
+  });
+
+  app.post('/api/tasks/:id/translate', async (request, reply) => {
+    const workspace = ensureWorkspace(request, reply, deps);
+    const { id } = request.params as { id: string };
+    const detail = deps.store.getTaskDetail(id, workspace.id);
+    if (!detail) return sendError(reply, 404, 'Task not found.');
+
+    const parsed = TaskTranslateSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return sendError(reply, 400, firstIssueMessage(parsed.error));
+    }
+
+    const { targetLanguage } = parsed.data;
+    if (detail.task.language === targetLanguage) {
+      return { ...detail, targetLanguage, translated: false };
+    }
+
+    if (!deps.translate || !deps.translate.configured) {
+      return sendError(
+        reply,
+        402,
+        'Translation is not available right now.',
+        'Add SARVAM_API_KEY to .env to translate tasks.',
+      );
+    }
+
+    const cacheKey = `${detail.task.id}:${detail.task.updatedAt}:${targetLanguage}`;
+    const cached = translateCache.get(cacheKey);
+    if (cached) {
+      return { ...cached, targetLanguage, translated: true };
+    }
+
+    try {
+      const task = detail.task;
+      const plan = task.plan;
+      const questions = Array.isArray(plan?.clarifying_questions) ? plan.clarifying_questions : [];
+
+      const [title, whyItMatters, steps, drafts, translatedQuestions] = await Promise.all([
+        translateSafe(deps, task.title, targetLanguage),
+        task.whyItMatters ? translateSafe(deps, task.whyItMatters, targetLanguage) : Promise.resolve(task.whyItMatters),
+        Promise.all(
+          detail.steps.map(async (step) => ({
+            ...step,
+            title: await translateSafe(deps, step.title, targetLanguage),
+          })),
+        ),
+        Promise.all(
+          detail.drafts.map(async (draft) => ({
+            ...draft,
+            subject: draft.subject ? await translateSafe(deps, draft.subject, targetLanguage) : draft.subject,
+            body: await translateSafe(deps, draft.body, targetLanguage),
+          })),
+        ),
+        Promise.all(
+          questions.map(async (q) => ({
+            ...q,
+            question: await translateSafe(deps, q.question, targetLanguage),
+            options: Array.isArray(q.options)
+              ? await Promise.all(q.options.map((opt) => translateSafe(deps, opt, targetLanguage)))
+              : [],
+          })),
+        ),
+      ]);
+
+      const translatedDetail: TaskDetail = {
+        ...detail,
+        task: {
+          ...task,
+          title,
+          whyItMatters: whyItMatters ?? null,
+          language: targetLanguage,
+          plan: plan
+            ? {
+                ...plan,
+                title,
+                why_it_matters: whyItMatters ?? '',
+                language: targetLanguage,
+                ...(questions.length > 0 ? { clarifying_questions: translatedQuestions } : {}),
+              }
+            : null,
+        },
+        steps,
+        drafts,
+      };
+
+      if (translateCache.size >= MAX_TRANSLATE_CACHE) {
+        const oldestKey = translateCache.keys().next().value;
+        if (oldestKey) translateCache.delete(oldestKey);
+      }
+      translateCache.set(cacheKey, translatedDetail);
+
+      return { ...translatedDetail, targetLanguage, translated: true };
+    } catch (err) {
+      if (err instanceof SarvamError) {
+        return sendError(reply, err.status, err.message, err.hint);
+      }
+      return sendError(reply, 502, 'Could not translate this task right now.', 'Try again in a moment.');
+    }
   });
 
   app.patch('/api/tasks/:id', async (request, reply) => {

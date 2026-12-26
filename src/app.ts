@@ -20,6 +20,7 @@ const STATIC_FILES: Record<string, { file: string; type: string }> = {
   '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
   '/index.html': { file: 'index.html', type: 'text/html; charset=utf-8' },
   '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
+  '/i18n.js': { file: 'i18n.js', type: 'text/javascript; charset=utf-8' },
   '/styles.css': { file: 'styles.css', type: 'text/css; charset=utf-8' },
 };
 
@@ -51,6 +52,7 @@ export async function buildApp(
             sarvam: deps.sarvam,
             speech: deps.speech,
             vision: deps.vision,
+            translate: deps.translate,
             uploadDir: deps.config.uploadDir,
             model: deps.config.chatModel,
             reasoningEffort: deps.config.reasoningEffort,

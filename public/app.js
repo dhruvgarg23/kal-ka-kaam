@@ -1,4 +1,7 @@
+import { SUPPORTED_LANGS, normalizeLang, t } from './i18n.js';
+
 const STAGES = ['captured', 'understood', 'planned', 'ready'];
+const LANG_STORAGE_KEY = 'kk_lang';
 const MAX_TEXT_LENGTH = 4000;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_VOICE_SECONDS = 30;
@@ -72,12 +75,24 @@ const DOC_MIMES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/tiff',
 const DOC_EXTS = new Set(['png', 'jpg', 'jpeg', 'tif', 'tiff', 'pdf']);
 const AUDIO_EXTS = new Set(['wav', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'webm', 'flac', 'caf', 'aiff', 'aif', 'mp4']);
 
+function readInitialLang() {
+  try {
+    return normalizeLang(window.localStorage.getItem(LANG_STORAGE_KEY) || 'en-IN');
+  } catch {
+    return 'en-IN';
+  }
+}
+
 const state = {
+  lang: readInitialLang(),
   config: null,
   currentTaskId: null,
   source: null,
   pollTimer: null,
   detail: null,
+  originalDetail: null,
+  translating: false,
+  translateSeq: 0,
   busy: false,
   mode: 'text',
   submitMode: 'text',
@@ -99,6 +114,106 @@ const state = {
     discard: false,
   },
 };
+
+function tr(key) {
+  return t(state.lang, key);
+}
+
+function localizedLabel(prefix, code, fallbackMap) {
+  if (!code) return '';
+  const key = `${prefix}_${code}`;
+  const value = tr(key);
+  if (value !== key) return value;
+  return (fallbackMap && fallbackMap[code]) || code;
+}
+
+function applyTranslations() {
+  const lang = normalizeLang(state.lang);
+  document.documentElement.lang = lang;
+  const select = $('lang-select');
+  if (select && select.value !== lang) select.value = lang;
+
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    const key = el.getAttribute('data-i18n');
+    if (key) el.textContent = tr(key);
+  }
+  for (const el of document.querySelectorAll('[data-i18n-placeholder]')) {
+    const key = el.getAttribute('data-i18n-placeholder');
+    if (key) el.setAttribute('placeholder', tr(key));
+  }
+  for (const el of document.querySelectorAll('[data-i18n-aria-label]')) {
+    const key = el.getAttribute('data-i18n-aria-label');
+    if (key) el.setAttribute('aria-label', tr(key));
+  }
+
+  $('submit-btn').textContent = state.busy ? tr('btnPlanning') : tr('btnPlanText');
+  $('file-submit-btn').textContent = state.busy ? tr('btnPlanning') : tr('btnPlanFile');
+  $('voice-submit-btn').textContent = state.busy ? tr('btnPlanning') : tr('btnPlanVoice');
+  updateRecorderUI();
+  if (state.samples.length > 0) renderSamples(state.samples);
+  if (state.detail) renderTask(state.detail);
+  void refreshRecent();
+}
+
+function populateLanguageSelect() {
+  const select = $('lang-select');
+  if (!select) return;
+  select.replaceChildren(
+    ...SUPPORTED_LANGS.map((lang) =>
+      h('option', { value: lang.code, text: lang.native, title: lang.english }),
+    ),
+  );
+  select.value = state.lang;
+}
+
+async function translateActiveTask(targetLang) {
+  const base = state.originalDetail || state.detail;
+  if (!base || !base.task || !base.task.id) return;
+  const taskId = base.task.id;
+  const seq = ++state.translateSeq;
+
+  if (normalizeLang(base.task.language) === targetLang) {
+    state.translating = false;
+    state.detail = base;
+    renderTask(base);
+    return;
+  }
+
+  state.translating = true;
+  renderTask(state.detail);
+
+  try {
+    const result = await api(`/api/tasks/${encodeURIComponent(taskId)}/translate`, {
+      method: 'POST',
+      body: JSON.stringify({ targetLanguage: targetLang }),
+    });
+    if (seq !== state.translateSeq || state.currentTaskId !== taskId) return;
+    state.translating = false;
+    state.detail = result;
+    renderTask(result);
+  } catch {
+    if (seq !== state.translateSeq || state.currentTaskId !== taskId) return;
+    state.translating = false;
+    renderTask(state.detail);
+    showError(tr('translateFailed'));
+  }
+}
+
+function setLanguage(code) {
+  const next = normalizeLang(code);
+  if (next === state.lang) return;
+  state.lang = next;
+  try {
+    window.localStorage.setItem(LANG_STORAGE_KEY, next);
+  } catch {
+    // ignore storage failures
+  }
+  showError('');
+  applyTranslations();
+  if (state.originalDetail || state.detail) {
+    void translateActiveTask(next);
+  }
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -210,9 +325,9 @@ function setBusy(busy) {
   for (const el of card.querySelectorAll('button, input, textarea')) {
     el.disabled = busy;
   }
-  $('submit-btn').textContent = busy ? 'Planning…' : 'Plan it →';
-  $('file-submit-btn').textContent = busy ? 'Planning…' : 'Plan this document →';
-  $('voice-submit-btn').textContent = busy ? 'Planning…' : 'Plan this voice note →';
+  $('submit-btn').textContent = busy ? tr('btnPlanning') : tr('btnPlanText');
+  $('file-submit-btn').textContent = busy ? tr('btnPlanning') : tr('btnPlanFile');
+  $('voice-submit-btn').textContent = busy ? tr('btnPlanning') : tr('btnPlanVoice');
   card.setAttribute('aria-busy', busy ? 'true' : 'false');
   updateSampleButtons();
   updateRecorderUI();
@@ -471,13 +586,13 @@ function updateRecorderUI() {
   btn.classList.toggle('is-recording', recording);
   $('recorder').classList.toggle('is-recording', recording);
   if (rec.starting) {
-    $('record-btn-label').textContent = 'Waiting for mic…';
+    $('record-btn-label').textContent = '…';
   } else {
-    $('record-btn-label').textContent = recording ? 'Stop recording' : 'Record voice note';
+    $('record-btn-label').textContent = recording ? tr('btnStop') : tr('btnRecord');
   }
   $('record-hint').textContent = recording
-    ? "Recording… tap Stop when you're done. Auto-stops at 00:30."
-    : 'Tap record and speak naturally — up to 30 seconds. Hinglish is fine.';
+    ? `${tr('btnStop')} · 00:30`
+    : tr('recHint');
   btn.disabled = state.busy || rec.starting || Boolean(state.voiceClip && !recording);
 }
 
@@ -897,15 +1012,33 @@ function normalizeSampleKind(sample) {
   return 'text';
 }
 
+function localizedSampleLabel(sample) {
+  if (sample?.id === 'electricity-bill') return tr('sampleElectricity');
+  if (sample?.id === 'lic-renewal') return tr('sampleLic');
+  if (sample?.id === 'landlord-tap') return tr('sampleLandlord');
+  return sample?.label || sample?.id || '';
+}
+
+function sampleSubLabel(sample) {
+  const kind = sample?._kind;
+  if (kind === 'image') return tr('sampleElectricitySub');
+  if (kind === 'pdf') return tr('sampleElectricitySub');
+  if (kind === 'voice') return tr('sampleLicSub');
+  return tr('sampleLandlordSub');
+}
+
 function renderSamples(samples) {
   const container = $('samples');
   const list = (Array.isArray(samples) ? samples : []).filter((sample) => sample && typeof sample === 'object');
-  state.samples = list.map((sample, index) => ({
-    ...sample,
-    _key: `sample-${index}`,
-    _kind: normalizeSampleKind(sample),
-    _label: sample.label || sample.id || `Sample ${index + 1}`,
-  }));
+  state.samples = list.map((sample, index) => {
+    const baseLabel = localizedSampleLabel(sample) || `Sample ${index + 1}`;
+    return {
+      ...sample,
+      _key: `sample-${index}`,
+      _kind: normalizeSampleKind(sample),
+      _label: baseLabel,
+    };
+  });
   container.replaceChildren(
     ...state.samples.map((sample) =>
       h(
@@ -923,7 +1056,12 @@ function renderSamples(samples) {
           },
         },
         h('span', { class: 'chip-icon', 'aria-hidden': 'true' }, icon(kindIcon(sample._kind), 15)),
-        h('span', { class: 'chip-label', text: sample._label }),
+        h(
+          'span',
+          { class: 'chip-text' },
+          h('span', { class: 'chip-label', text: sample._label }),
+          h('span', { class: 'chip-sub', text: sampleSubLabel(sample) }),
+        ),
       ),
     ),
   );
@@ -938,7 +1076,7 @@ function updateSampleButtons() {
     const label = btn.querySelector('.chip-label');
     if (label) {
       const original = btn.dataset.sampleLabel || '';
-      if (busyHere) label.textContent = state.sampleStage === 'loading' ? 'Loading sample…' : 'Planning…';
+      if (busyHere) label.textContent = state.sampleStage === 'loading' ? tr('sampleLoading') : tr('btnPlanning');
       else label.textContent = original;
     }
     btn.classList.toggle('is-busy', busyHere);
@@ -1153,6 +1291,10 @@ async function submitCapture(request, { alreadyBusy = false } = {}) {
   showError('');
   closeStream();
   state.currentTaskId = null;
+  state.originalDetail = null;
+  state.detail = null;
+  state.translating = false;
+  state.translateSeq += 1;
   state.submitMode = mode;
   resetStepper();
   $('task-panel').hidden = true;
@@ -1165,10 +1307,13 @@ async function submitCapture(request, { alreadyBusy = false } = {}) {
     const options = { method: 'POST' };
     if (mode === 'text') {
       options.headers = { 'content-type': 'application/json' };
-      options.body = JSON.stringify({ text: request.text });
+      const payload = { text: request.text };
+      if (state.lang && state.lang !== 'en-IN') payload.language = state.lang;
+      options.body = JSON.stringify(payload);
     } else {
       const form = new FormData();
       form.append('file', request.file);
+      if (state.lang && state.lang !== 'en-IN') form.append('language', state.lang);
       options.body = form;
     }
     const result = await api('/api/inputs', options);
@@ -1241,10 +1386,10 @@ async function submitFromMode(mode) {
 // ---------- Task card ----------
 
 function formatDeadline(task) {
-  if (!task.deadlineIso) return 'No deadline yet';
+  if (!task.deadlineIso) return tr('noDeadline');
   const date = new Date(task.deadlineIso);
-  if (Number.isNaN(date.getTime())) return 'No deadline yet';
-  const formatted = new Intl.DateTimeFormat('en-IN', {
+  if (Number.isNaN(date.getTime())) return tr('noDeadline');
+  const formatted = new Intl.DateTimeFormat(state.lang || 'en-IN', {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -1252,7 +1397,12 @@ function formatDeadline(task) {
     minute: '2-digit',
     timeZone: 'Asia/Kolkata',
   }).format(date);
-  const source = task.deadlineSource === 'stated' ? 'stated' : task.deadlineSource === 'suggested' ? 'suggested' : 'from document';
+  const source =
+    task.deadlineSource === 'stated'
+      ? tr('deadlineStated')
+      : task.deadlineSource === 'suggested'
+        ? tr('deadlineSuggested')
+        : tr('deadlineDoc');
   return `${formatted} · ${source}`;
 }
 
@@ -1274,6 +1424,8 @@ function formatDue(hours) {
 }
 
 function humanizeFieldKey(key) {
+  const translated = tr(`field_${key}`);
+  if (translated !== `field_${key}`) return translated;
   if (FIELD_LABELS[key]) return FIELD_LABELS[key];
   const spaced = String(key)
     .replace(/[_-]+/g, ' ')
@@ -1326,6 +1478,13 @@ function formatConfidence(value) {
   return `${pct}% confident`;
 }
 
+function confidencePercent(value) {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return 0;
+  const pct = num <= 1 ? Math.round(num * 100) : Math.round(num);
+  return Math.min(100, Math.max(0, pct));
+}
+
 function buildSourceBlock(input) {
   if (!input || typeof input !== 'object') return null;
   const rawKind = input.kind;
@@ -1344,10 +1503,10 @@ function buildSourceBlock(input) {
           h(
             'div',
             { class: 'source-head' },
-            h('span', { class: 'source-badge' }, icon('voice', 13), 'Voice note'),
-            languageName ? h('span', { class: 'source-lang' }, 'Detected: ', h('strong', { text: languageName })) : null,
+            h('span', { class: 'source-badge' }, icon('voice', 12), tr('sourceVoiceBadge')),
+            languageName ? h('span', { class: 'source-lang' }, `${tr('sourceDetected')} `, h('strong', { text: languageName })) : null,
           ),
-          h('h3', { class: 'source-title', text: 'Heard in your voice note' }),
+          h('h3', { class: 'source-title', text: tr('sourceVoiceTitle') }),
           h('blockquote', { class: 'transcript', text: transcript, lang: language || null }),
         ),
       );
@@ -1365,7 +1524,7 @@ function buildSourceBlock(input) {
         if (isEmptyFieldValue(rawValue)) continue;
         const value = formatFieldValue(key, rawValue);
         if (!value) continue;
-        const confidence = formatConfidence(confidenceMap[key]);
+        const pct = confidencePercent(confidenceMap[key]);
         rows.push(
           h(
             'div',
@@ -1375,7 +1534,14 @@ function buildSourceBlock(input) {
               'dd',
               {},
               h('span', { class: 'field-value', text: value }),
-              confidence ? h('span', { class: 'field-confidence', text: confidence }) : null,
+              pct > 0
+                ? h(
+                    'span',
+                    { class: 'field-confidence-row' },
+                    h('span', { class: 'conf-track', 'aria-hidden': 'true' }, h('span', { class: 'conf-fill', style: `width:${pct}%` })),
+                    h('span', { text: `${pct}${tr('confident')}` }),
+                  )
+                : null,
             ),
           ),
         );
@@ -1388,9 +1554,9 @@ function buildSourceBlock(input) {
             h(
               'div',
               { class: 'source-head' },
-              h('span', { class: 'source-badge' }, icon(kind === 'pdf' ? 'doc' : 'image', 13), kind === 'pdf' ? 'PDF' : 'Photo'),
+              h('span', { class: 'source-badge' }, icon(kind === 'pdf' ? 'doc' : 'image', 12), kind === 'pdf' ? tr('sourceDocPdf') : tr('sourceDocPhoto')),
             ),
-            h('h3', { class: 'source-title', text: 'Read from your document' }),
+            h('h3', { class: 'source-title', text: tr('sourceDocTitle') }),
             h('dl', { class: 'fields' }, ...rows),
           ),
         );
@@ -1400,6 +1566,15 @@ function buildSourceBlock(input) {
 
   if (blocks.length === 0) return null;
   return h('section', { class: 'source', 'aria-label': 'What we read from your input' }, ...blocks);
+}
+
+function buildMetaCell(label, value, { wide = false } = {}) {
+  return h(
+    'div',
+    { class: wide ? 'meta-cell meta-wide' : 'meta-cell' },
+    h('span', { class: 'meta-label', text: label }),
+    h('span', { class: 'meta-value', text: value }),
+  );
 }
 
 function buildTaskCard(detail) {
@@ -1413,14 +1588,12 @@ function buildTaskCard(detail) {
 
   const meta = h(
     'div',
-    { class: 'meta' },
-    h('span', { class: 'tag-item' }, h('strong', { text: CATEGORY_LABELS[task.category] || task.category || 'Task' })),
-    h('span', { class: 'tag-item' }, 'Language: ', h('strong', { text: LANG_NAMES[task.language] || task.language || 'Unknown' })),
-    h('span', { class: 'tag-item' }, 'Due: ', h('strong', { text: formatDeadline(task) })),
-    task.amountRupees
-      ? h('span', { class: 'tag-item' }, 'Amount: ', h('strong', { text: formatAmount(task.amountRupees) }))
-      : null,
-    task.vendor ? h('span', { class: 'tag-item' }, 'Vendor: ', h('strong', { text: task.vendor })) : null,
+    { class: 'meta-grid' },
+    buildMetaCell(tr('metaType'), localizedLabel('cat', task.category || 'other', CATEGORY_LABELS)),
+    buildMetaCell(tr('metaLanguage'), LANG_NAMES[task.language] || task.language || 'Unknown'),
+    buildMetaCell(tr('metaDue'), formatDeadline(task)),
+    task.amountRupees ? buildMetaCell(tr('metaAmount'), formatAmount(task.amountRupees)) : null,
+    task.vendor ? buildMetaCell(tr('metaVendor'), task.vendor, { wide: true }) : null,
   );
 
   const statusClass = isDone ? 'status-badge done' : task.status === 'needs_clarification' ? 'status-badge warn' : 'status-badge';
@@ -1431,37 +1604,36 @@ function buildTaskCard(detail) {
     h('h2', { text: task.title || 'Your task' }),
     h(
       'div',
-      { class: 'task-head-actions' },
-      h('span', { class: statusClass, text: STATUS_LABELS[task.status] || task.status || 'Task' }),
+      { class: 'task-head-right' },
+      state.translating ? h('span', { class: 'translating-pill', text: tr('translating') }) : null,
+      h('span', { class: statusClass, text: localizedLabel('status', task.status, STATUS_LABELS) || 'Task' }),
     ),
   );
 
-  const nodes = [head, meta];
+  const bodyNodes = [];
 
   const sourceBlock = buildSourceBlock(input);
-  if (sourceBlock) nodes.push(sourceBlock);
+  if (sourceBlock) bodyNodes.push(sourceBlock);
 
   if (task.degraded || hasIngestError) {
-    nodes.push(
+    bodyNodes.push(
       h('div', {
         class: 'notice',
-        text: task.degraded
-          ? 'Sarvam was unavailable just now, so this is a safe fallback plan. Try again in a minute for a sharper plan.'
-          : "We couldn't fully read that input, so this is a safe fallback plan. Answer the quick questions below for a sharper plan.",
+        text: task.degraded ? tr('degradedNotice') : tr('ingestNotice'),
       }),
     );
   }
 
   if (task.whyItMatters) {
-    nodes.push(h('p', { class: 'why', text: task.whyItMatters }));
+    bodyNodes.push(h('p', { class: 'why', text: task.whyItMatters }));
   }
 
   if (plan?.clarifying_questions?.length) {
-    nodes.push(
+    bodyNodes.push(
       h(
         'div',
         { class: 'questions' },
-        h('h3', { text: 'A couple of quick questions' }),
+        h('h3', { text: tr('quickQuestions') }),
         ...plan.clarifying_questions.map((q) =>
           h(
             'div',
@@ -1470,33 +1642,46 @@ function buildTaskCard(detail) {
             h('div', { class: 'q-options' }, ...(q.options || []).map((opt) => h('span', { class: 'q-option', text: opt }))),
           ),
         ),
-        h('div', { class: 'hint', text: 'Answering these arrives next — for now the plan above is ready to use.' }),
+        h('div', { class: 'hint', text: tr('quickQuestionsHint') }),
       ),
     );
   }
 
   if (steps.length > 0) {
-    nodes.push(h('h3', { class: 'section-title', text: 'Steps' }));
-    nodes.push(
+    bodyNodes.push(
       h(
-        'ol',
-        { class: 'steps' },
-        ...steps.map((step, index) =>
-          h(
-            'li',
-            { class: index === 0 ? 'step starter' : 'step' },
-            h('span', { class: 'step-num', text: String(index + 1) }),
+        'div',
+        {},
+        h(
+          'div',
+          { class: 'section-head' },
+          h('h3', { class: 'section-title', text: tr('actionPlan') }),
+          h('span', { class: 'section-count', text: `${steps.length} ${steps.length === 1 ? tr('stepSingular') : tr('stepPlural')}` }),
+        ),
+        h(
+          'ol',
+          { class: 'steps' },
+          ...steps.map((step, index) =>
             h(
-              'div',
-              {},
-              h('div', { class: 'step-title', text: step.title }),
+              'li',
+              { class: index === 0 ? 'step starter' : 'step' },
+              h('span', { class: 'step-num', text: String(index + 1) }),
               h(
                 'div',
-                { class: 'step-meta' },
-                index === 0 ? h('span', { class: 'starter-tag', text: '2-min starter' }) : null,
-                h('span', { text: KIND_LABELS[step.kind] || step.kind }),
-                h('span', { text: `· ${step.estimateMin} min` }),
-                h('span', { text: `· due ${formatDue(step.dueInHours)}` }),
+                { class: 'step-main' },
+                h('div', { class: 'step-title', text: step.title }),
+                h(
+                  'div',
+                  { class: 'step-meta' },
+                  index === 0 ? h('span', { class: 'starter-tag', text: tr('starterTag') }) : null,
+                  h('span', { text: localizedLabel('kind', step.kind, KIND_LABELS) }),
+                ),
+              ),
+              h(
+                'div',
+                { class: 'step-aside' },
+                h('span', { class: 'step-est', text: `${step.estimateMin} min` }),
+                h('span', { class: 'step-due', text: `due ${formatDue(step.dueInHours)}` }),
               ),
             ),
           ),
@@ -1506,43 +1691,62 @@ function buildTaskCard(detail) {
   }
 
   if (drafts.length > 0) {
-    nodes.push(h('h3', { class: 'section-title', text: 'Ready to send' }));
+    const draftCards = [];
     for (const draft of drafts) {
       const copyBtn = h('button', {
         type: 'button',
         class: 'ghost',
-        text: 'Copy',
+        text: tr('btnCopy'),
         onclick: async () => {
           try {
             await navigator.clipboard.writeText(draft.body);
-            copyBtn.textContent = 'Copied ✓';
+            copyBtn.textContent = tr('btnCopied');
             setTimeout(() => {
-              copyBtn.textContent = 'Copy';
+              copyBtn.textContent = tr('btnCopy');
             }, 1600);
           } catch {
-            copyBtn.textContent = 'Select & copy';
+            copyBtn.textContent = tr('btnSelectCopy');
           }
         },
       });
-      const metaLine = [draft.kind, draft.recipient ? `to ${draft.recipient}` : '', draft.language ? LANG_NAMES[draft.language] || draft.language : '']
+      const metaLine = [draft.recipient ? `To ${draft.recipient}` : '', draft.language ? LANG_NAMES[draft.language] || draft.language : '']
         .filter(Boolean)
         .join(' · ');
-      nodes.push(
+      draftCards.push(
         h(
           'div',
           { class: 'draft' },
-          h('div', { class: 'draft-head' }, h('span', { class: 'draft-kind', text: draft.kind }), copyBtn),
-          h('div', { class: 'draft-meta', text: [metaLine, draft.subject ? `Subject: ${draft.subject}` : ''].filter(Boolean).join(' — ') }),
+          h(
+            'div',
+            { class: 'draft-head' },
+            h(
+              'div',
+              { class: 'draft-title-group' },
+              h('span', { class: 'draft-kind', text: draft.kind }),
+              metaLine || draft.subject
+                ? h('span', { class: 'draft-meta', text: [metaLine, draft.subject ? `Subject: ${draft.subject}` : ''].filter(Boolean).join(' — ') })
+                : null,
+            ),
+            copyBtn,
+          ),
           h('pre', { class: 'draft-body', text: draft.body }),
         ),
       );
     }
+    bodyNodes.push(
+      h(
+        'div',
+        {},
+        h('div', { class: 'section-head' }, h('h3', { class: 'section-title', text: tr('readyToSend') })),
+        h('div', { class: 'drafts-list' }, ...draftCards),
+      ),
+    );
   }
 
   const doneBtn = h('button', {
     type: 'button',
     class: isDone ? 'ghost done' : 'primary',
-    text: isDone ? '✓ Ho gaya — undo' : 'Ho gaya ✓',
+    text: isDone ? tr('btnUndo') : tr('btnDone'),
     onclick: async () => {
       doneBtn.disabled = true;
       try {
@@ -1551,6 +1755,7 @@ function buildTaskCard(detail) {
           method: 'PATCH',
           body: JSON.stringify({ status: nextStatus }),
         });
+        state.originalDetail = updated;
         state.detail = updated;
         renderTask(updated);
         void refreshRecent();
@@ -1561,16 +1766,14 @@ function buildTaskCard(detail) {
     },
   });
 
-  nodes.push(
-    h(
-      'div',
-      { class: 'task-footer' },
-      h('span', { class: 'hint', text: 'The agent prepares drafts and reminders. You press send and pay — always.' }),
-      doneBtn,
-    ),
+  const footer = h(
+    'div',
+    { class: 'task-footer' },
+    h('span', { class: 'hint', text: tr('trustLine') }),
+    doneBtn,
   );
 
-  return h('article', { class: isDone ? 'task-card is-done' : 'task-card' }, ...nodes);
+  return h('article', { class: isDone ? 'task-card is-done' : 'task-card' }, head, meta, h('div', { class: 'task-body' }, ...bodyNodes), footer);
 }
 
 function renderTask(detail) {
@@ -1594,6 +1797,7 @@ async function loadTask(taskId) {
     if (!detail || !detail.task) {
       throw new Error('The server sent back an unexpected reply. Try again.');
     }
+    state.originalDetail = detail;
     state.detail = detail;
     if (STAGES.includes(detail.task.status)) markStage(detail.task.status);
     renderTask(detail);
@@ -1601,6 +1805,9 @@ async function loadTask(taskId) {
       if (detail.task.status !== 'failed') markStage('ready');
       $('progress').hidden = true;
       setProgressStatus('');
+      if (state.lang && state.lang !== 'en-IN' && normalizeLang(detail.task.language) !== state.lang) {
+        void translateActiveTask(state.lang);
+      }
     }
     void refreshRecent();
   } catch (err) {
@@ -1631,6 +1838,10 @@ async function refreshRecent() {
               onclick: () => {
                 closeStream();
                 state.currentTaskId = task.id;
+                state.originalDetail = null;
+                state.detail = null;
+                state.translating = false;
+                state.translateSeq += 1;
                 $('progress').hidden = true;
                 setProgressStatus('');
                 setBusy(false);
@@ -1641,7 +1852,7 @@ async function refreshRecent() {
             h('span', { class: 'recent-title', text: task.title }),
             h('span', {
               class: 'recent-meta',
-              text: `${STATUS_LABELS[task.status] || task.status} · ${LANG_NAMES[task.language] || task.language || 'Unknown'}`,
+              text: `${localizedLabel('status', task.status, STATUS_LABELS)} · ${LANG_NAMES[task.language] || task.language || 'Unknown'}`,
             }),
           ),
         ),
@@ -1655,11 +1866,24 @@ async function refreshRecent() {
 // ---------- Wiring ----------
 
 function bindEvents() {
+  populateLanguageSelect();
+  const langSelect = $('lang-select');
+  if (langSelect) {
+    langSelect.addEventListener('change', (event) => {
+      setLanguage(event.target.value);
+    });
+  }
   bindModeTabs();
   bindDragAndDrop();
 
   const textarea = $('input-text');
   textarea.addEventListener('input', updateCharCount);
+  textarea.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !state.busy) {
+      event.preventDefault();
+      void submitFromMode('text');
+    }
+  });
 
   $('capture-form').addEventListener('submit', (event) => {
     event.preventDefault();
@@ -1710,6 +1934,7 @@ function bindEvents() {
 
 async function init() {
   bindEvents();
+  applyTranslations();
   updateCharCount();
   renderFileSelection();
   setMode('text');

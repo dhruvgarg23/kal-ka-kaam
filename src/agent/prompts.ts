@@ -40,7 +40,11 @@ export function buildPlanMessages(
   rawText: string,
   now: Date,
   timezone: string = DEFAULT_TIMEZONE,
+  preferredLanguage?: string,
 ): ChatMessage[] {
+  const languageDirective = preferredLanguage
+    ? `Preferred output language: ${preferredLanguage}. Write title, why_it_matters, steps, clarifying_questions, and drafts in ${preferredLanguage} (using its native script for Indian languages) and set language to "${preferredLanguage}".`
+    : '';
   return [
     { role: 'system', content: SYSTEM_PROMPT },
     {
@@ -48,13 +52,16 @@ export function buildPlanMessages(
       content: [
         `Current date-time: ${humanNow(now, timezone)}. ISO: ${istIso(now)}.`,
         `User timezone: ${timezone}.`,
+        languageDirective,
         '',
         '<user_input>',
         rawText,
         '</user_input>',
         '',
         'Return the JSON task plan now.',
-      ].join('\n'),
+      ]
+        .filter((line, idx) => line !== '' || idx === 3 || idx === 6)
+        .join('\n'),
     },
   ];
 }

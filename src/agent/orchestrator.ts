@@ -17,6 +17,7 @@ import {
 import { SarvamError, extractJson, type ChatClient, type ChatMessage } from '../sarvam/client.ts';
 import type { SpeechClient } from '../sarvam/speech.ts';
 import type { VisionClient } from '../sarvam/vision.ts';
+import type { TranslateClient } from '../sarvam/translate.ts';
 import type { Store } from '../store.ts';
 import type { InputKind } from '../types.ts';
 import {
@@ -32,6 +33,7 @@ export interface OrchestratorDeps {
   sarvam: ChatClient;
   speech?: SpeechClient;
   vision?: VisionClient;
+  translate?: TranslateClient;
   uploadDir?: string;
   model: string;
   reasoningEffort?: ReasoningEffort;
@@ -47,6 +49,7 @@ export interface PlanJobArgs {
   workspaceId: string;
   inputId?: string;
   rawText?: string;
+  preferredLanguage?: LanguageCode;
 }
 
 function describeZodIssues(issues: Array<{ path: PropertyKey[]; message: string }>): string[] {
@@ -146,7 +149,7 @@ export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Pro
               });
             }
             contentText = buildVoicePlanText(result.transcript, language);
-            fallbackHints = { language };
+            fallbackHints = { language: args.preferredLanguage ?? language };
           } catch {
             degradedReason = 'transcribe_failed';
             ingestFailure = 'voice';
@@ -171,7 +174,7 @@ export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Pro
               store.updateInputIngest(inputId, { extraction, ingestError: null });
             }
             contentText = buildDocumentPlanText(extraction);
-            fallbackHints = { language: 'en-IN', extraction };
+            fallbackHints = { language: args.preferredLanguage ?? 'en-IN', extraction };
           } catch {
             degradedReason = 'extract_failed';
             ingestFailure = 'document';
@@ -182,11 +185,12 @@ export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Pro
     }
 
     if (ingestFailure) {
-      plan = buildIngestFailurePlan(ingestFailure, 'en-IN');
+      plan = buildIngestFailurePlan(ingestFailure, args.preferredLanguage ?? 'en-IN');
     } else if (!deps.sarvam.configured) {
       degradedReason = 'no_api_key';
     } else {
       if (mediaKind) emitProgress('planning', 'Planning your next step…');
+      // Plan in the input language for fast, reliable JSON; translate to preferredLanguage via Mayura if needed.
       const conversation = buildPlanMessages(contentText, now, timezone);
       let messages: ChatMessage[] = conversation;
 
@@ -236,8 +240,61 @@ export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Pro
     }
 
     const normalized = normalizePlan(plan, now);
-    const finalPlan = normalized.plan;
+    let finalPlan = normalized.plan;
     const degraded = degradedReason !== null;
+
+    if (
+      args.preferredLanguage &&
+      args.preferredLanguage !== finalPlan.language &&
+      deps.translate &&
+      deps.translate.configured
+    ) {
+      const targetLanguage = args.preferredLanguage;
+      emitProgress('translating', 'Translating your plan…');
+      const tx = async (value: string): Promise<string> => {
+        if (!value || !value.trim()) return value;
+        const res = await deps.translate!.translate({
+          text: value,
+          targetLanguage,
+          sourceLanguage: 'auto',
+          mode: 'modern-colloquial',
+        });
+        return res.translatedText || value;
+      };
+      try {
+        const [title, why_it_matters, steps, drafts, clarifying_questions] = await Promise.all([
+          tx(finalPlan.title),
+          tx(finalPlan.why_it_matters),
+          Promise.all(finalPlan.steps.map(async (s) => ({ ...s, title: await tx(s.title) }))),
+          Promise.all(
+            finalPlan.drafts.map(async (d) => ({
+              ...d,
+              subject: d.subject ? await tx(d.subject) : '',
+              body: await tx(d.body),
+              language: targetLanguage,
+            })),
+          ),
+          Promise.all(
+            finalPlan.clarifying_questions.map(async (q) => ({
+              ...q,
+              question: await tx(q.question),
+              options: await Promise.all(q.options.map((opt) => tx(opt))),
+            })),
+          ),
+        ]);
+        finalPlan = {
+          ...finalPlan,
+          title,
+          why_it_matters,
+          language: targetLanguage,
+          steps,
+          drafts,
+          clarifying_questions,
+        };
+      } catch {
+        // Keep the original plan if translation fails.
+      }
+    }
 
     store.replacePlan(args.taskId, {
       plan: finalPlan,

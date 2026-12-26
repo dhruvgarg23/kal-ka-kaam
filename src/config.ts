@@ -27,6 +27,7 @@ export const MAX_TEXT_CHARS = 4000;
 export const DEFAULT_CHAT_MODEL = 'sarvam-105b';
 export const DEFAULT_STT_MODEL = 'saaras:v4';
 export const DEFAULT_VISION_MODEL = 'sarvam-vision-v1';
+export const DEFAULT_TRANSLATE_MODEL = 'mayura:v1';
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 export function loadDotEnv(path = join(ROOT, '.env')): void {
@@ -62,6 +63,7 @@ export interface AppConfig {
   chatModel: string;
   sttModel: string;
   visionModel: string;
+  translateModel: string;
   reasoningEffort: ReasoningEffort;
   temperature: number;
   dbPath: string;
@@ -90,6 +92,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     chatModel: env.SARVAM_CHAT_MODEL ?? DEFAULT_CHAT_MODEL,
     sttModel: env.SARVAM_STT_MODEL?.trim() || DEFAULT_STT_MODEL,
     visionModel: env.SARVAM_VISION_MODEL?.trim() || DEFAULT_VISION_MODEL,
+    translateModel: env.SARVAM_TRANSLATE_MODEL?.trim() || DEFAULT_TRANSLATE_MODEL,
     reasoningEffort: parseReasoning(env.SARVAM_REASONING_EFFORT),
     temperature: Number.isFinite(temperature) ? temperature : 0.2,
     dbPath: env.DATABASE_PATH ?? join(ROOT, 'data', 'kk.db'),

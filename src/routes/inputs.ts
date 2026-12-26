@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { MAX_TEXT_CHARS, MAX_UPLOAD_BYTES } from '../config.ts';
+import { LANGUAGES, MAX_TEXT_CHARS, MAX_UPLOAD_BYTES, type LanguageCode } from '../config.ts';
 import { firstIssueMessage, sendError } from '../http.ts';
 import { sniffMedia } from '../media.ts';
 import type { RouteDeps } from './deps.ts';
@@ -12,8 +12,15 @@ import { ensureWorkspace } from './workspace.ts';
 const TextInputSchema = z
   .object({
     text: z.string().trim().min(1, 'Write at least a few words.').max(MAX_TEXT_CHARS),
+    language: z.enum(LANGUAGES).optional(),
   })
   .strict();
+
+function parseLanguageCode(value: unknown): LanguageCode | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return (LANGUAGES as readonly string[]).includes(trimmed) ? (trimmed as LanguageCode) : undefined;
+}
 
 const UPLOAD_TOO_LARGE_HINT =
   'Send a smaller photo or PDF (under 10 MB), or a voice note of up to 30 seconds.';
@@ -50,6 +57,7 @@ async function handleMultipartInput(
 ): Promise<FastifyReply> {
   let fileBuffer: Buffer | null = null;
   let wrongField = false;
+  let preferredLanguage: LanguageCode | undefined;
   try {
     for await (const part of request.parts()) {
       if (part.type === 'file') {
@@ -59,8 +67,9 @@ async function handleMultipartInput(
           continue;
         }
         fileBuffer = await part.toBuffer();
+      } else if (part.type === 'field' && part.fieldname === 'language') {
+        preferredLanguage = parseLanguageCode(part.value);
       }
-      // Non-file fields are optional and ignored.
     }
   } catch (err) {
     return sendMultipartError(reply, err);
@@ -118,6 +127,7 @@ async function handleMultipartInput(
     taskId: task.id,
     workspaceId: workspace.id,
     inputId: input.id,
+    ...(preferredLanguage ? { preferredLanguage } : {}),
   });
 
   return reply.code(202).send({ inputId: input.id, taskId: task.id, jobId: job.id });
@@ -146,6 +156,7 @@ export function registerInputRoutes(app: FastifyInstance, deps: RouteDeps): void
 
     const workspace = ensureWorkspace(request, reply, deps);
     const rawText = parsed.data.text;
+    const preferredLanguage = parsed.data.language;
 
     const input = deps.store.createInput({
       workspaceId: workspace.id,
@@ -170,6 +181,7 @@ export function registerInputRoutes(app: FastifyInstance, deps: RouteDeps): void
       workspaceId: workspace.id,
       inputId: input.id,
       rawText,
+      ...(preferredLanguage ? { preferredLanguage } : {}),
     });
 
     return reply.code(202).send({ inputId: input.id, taskId: task.id, jobId: job.id });
