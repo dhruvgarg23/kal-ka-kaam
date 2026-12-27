@@ -1117,6 +1117,7 @@ async function runSample(sample, button) {
   setProgressStatus('Loading sample…');
   $('progress').hidden = false;
   setBusy(true);
+  revealStage($('progress'));
 
   try {
     const assetUrl = typeof sample.assetUrl === 'string' ? sample.assetUrl : '';
@@ -1189,6 +1190,27 @@ function setProgressStatus(message) {
   }
   el.textContent = text;
   el.hidden = false;
+}
+
+function prefersReducedMotion() {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function isCompactLayout() {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1039px)').matches;
+}
+
+// On single-column layouts the progress card and task card live right under the
+// composer, so keep them in view when a run starts or finishes.
+function revealStage(target, { ifNeeded = false } = {}) {
+  if (!target || target.hidden || !isCompactLayout()) return;
+  if (ifNeeded) {
+    const rect = target.getBoundingClientRect();
+    if (rect.top >= 64 && rect.top <= window.innerHeight - 140) return;
+  }
+  requestAnimationFrame(() => {
+    target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  });
 }
 
 function closeStream() {
@@ -1302,6 +1324,7 @@ async function submitCapture(request, { alreadyBusy = false } = {}) {
   setProgressStatus(mode === 'file' ? 'Uploading your document…' : mode === 'voice' ? 'Uploading your voice note…' : '');
   $('progress').hidden = false;
   setBusy(true);
+  revealStage($('progress'));
 
   try {
     const options = { method: 'POST' };
@@ -1577,6 +1600,68 @@ function buildMetaCell(label, value, { wide = false } = {}) {
   );
 }
 
+function buildCrewSlip(detail) {
+  const task = detail?.task || {};
+  const input = detail?.input || {};
+  const events = Array.isArray(detail?.events) ? detail.events : [];
+  const kind = input.kind === 'photo' ? 'image' : input.kind;
+
+  // Compute total wall time from first to last event if timestamps exist
+  let totalSec = '';
+  if (events.length >= 2) {
+    const first = Date.parse(events[0]?.createdAt || '');
+    const last = Date.parse(events[events.length - 1]?.createdAt || '');
+    if (Number.isFinite(first) && Number.isFinite(last) && last >= first) {
+      totalSec = `${((last - first) / 1000).toFixed(1)} s`;
+    }
+  }
+
+  const crew = [];
+  if (kind === 'image' || kind === 'pdf') {
+    crew.push({ name: 'Sarvam Vision', role: tr('crewVisionRole') });
+  } else if (kind === 'voice') {
+    crew.push({ name: 'Saaras v4', role: tr('crewSaarasRole') });
+  }
+  crew.push({
+    name: task.degraded ? tr('crewFallbackName') : 'Sarvam 105B',
+    role: task.degraded ? tr('crewFallbackRole') : tr('crewSarvamRole'),
+  });
+  if (state.originalDetail && state.detail && state.detail !== state.originalDetail) {
+    const meta = SUPPORTED_LANGS.find((l) => l.code === normalizeLang(state.lang));
+    crew.push({ name: 'Mayura', role: `${tr('crewMayuraRole')} ${meta ? meta.native : state.lang}` });
+  }
+  crew.push({ name: tr('crewPlainCode'), role: tr('crewCodeRole'), time: totalSec });
+
+  return h(
+    'details',
+    { class: 'crew-slip' },
+    h(
+      'summary',
+      {},
+      h(
+        'span',
+        { class: 'crew-summary-left' },
+        h('span', { text: tr('crewTitle') }),
+        h('span', { class: 'crew-names', text: crew.map((c) => c.name).join(' · ') }),
+      ),
+      h('span', { class: 'crew-toggle', 'aria-hidden': 'true' }),
+    ),
+    h(
+      'ul',
+      { class: 'crew-list' },
+      ...crew.map((c) =>
+        h(
+          'li',
+          {},
+          h('strong', { text: c.name }),
+          h('span', { text: c.role }),
+          c.time ? h('time', { text: c.time }) : null,
+        ),
+      ),
+    ),
+  );
+}
+
 function buildTaskCard(detail) {
   const task = detail?.task || {};
   const steps = Array.isArray(detail?.steps) ? detail.steps : [];
@@ -1743,28 +1828,46 @@ function buildTaskCard(detail) {
     );
   }
 
-  const doneBtn = h('button', {
-    type: 'button',
-    class: isDone ? 'ghost done' : 'primary',
-    text: isDone ? tr('btnUndo') : tr('btnDone'),
-    onclick: async () => {
-      doneBtn.disabled = true;
-      try {
-        const nextStatus = isDone ? 'ready' : 'done';
-        const updated = await api(`/api/tasks/${encodeURIComponent(task.id)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: nextStatus }),
-        });
-        state.originalDetail = updated;
-        state.detail = updated;
-        renderTask(updated);
-        void refreshRecent();
-      } catch (err) {
-        doneBtn.disabled = false;
-        showError(friendlyError(err));
-      }
+  bodyNodes.push(buildCrewSlip(detail));
+
+  const checkSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  checkSvg.setAttribute('viewBox', '0 0 18 18');
+  checkSvg.setAttribute('aria-hidden', 'true');
+  const checkPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  checkPath.setAttribute('pathLength', '1');
+  checkPath.setAttribute('d', 'M3.5 9.5L7.2 13.2L14.5 5');
+  checkSvg.append(checkPath);
+
+  const doneBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: isDone ? 'ghost done done-btn is-checked' : 'primary done-btn',
+      onclick: async () => {
+        doneBtn.disabled = true;
+        try {
+          const nextStatus = isDone ? 'ready' : 'done';
+          const updated = await api(`/api/tasks/${encodeURIComponent(task.id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: nextStatus }),
+          });
+          state.originalDetail = updated;
+          state.detail = updated;
+          renderTask(updated);
+          void refreshRecent();
+        } catch (err) {
+          doneBtn.disabled = false;
+          showError(friendlyError(err));
+        }
+      },
     },
-  });
+    h('span', { class: 'done-box', 'aria-hidden': 'true' }, checkSvg),
+    h('span', {
+      text: (isDone ? tr('btnUndo') : tr('btnDone'))
+        .replace(/^\s*✓\s*/, '')
+        .replace(/\s*✓\s*$/, ''),
+    }),
+  );
 
   const footer = h(
     'div',
@@ -1778,7 +1881,12 @@ function buildTaskCard(detail) {
 
 function renderTask(detail) {
   const panel = $('task-panel');
+  const crewOpen = Boolean(panel.querySelector('.crew-slip')?.open);
   panel.replaceChildren(buildTaskCard(detail));
+  if (crewOpen) {
+    const slip = panel.querySelector('.crew-slip');
+    if (slip) slip.open = true;
+  }
   panel.hidden = false;
 }
 
@@ -1805,6 +1913,7 @@ async function loadTask(taskId) {
       if (detail.task.status !== 'failed') markStage('ready');
       $('progress').hidden = true;
       setProgressStatus('');
+      revealStage($('task-panel'), { ifNeeded: true });
       if (state.lang && state.lang !== 'en-IN' && normalizeLang(detail.task.language) !== state.lang) {
         void translateActiveTask(state.lang);
       }
@@ -1865,6 +1974,39 @@ async function refreshRecent() {
 
 // ---------- Wiring ----------
 
+function bindThumbNav() {
+  for (const link of document.querySelectorAll('.thumb-nav [data-jump]')) {
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      const jump = link.dataset.jump || '';
+      let target = null;
+      if (jump === 'task-panel') {
+        if (!$('task-panel').hidden) target = $('task-panel');
+        else if (!$('progress').hidden) target = $('progress');
+        else target = $('capture-card');
+      } else if (jump === 'recent') {
+        target = !$('recent').hidden ? $('recent') : document.querySelector('.samples-section');
+      } else {
+        target = $(jump);
+      }
+      if (!target) return;
+      target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+      if (jump === 'capture-card' && !state.busy) {
+        window.setTimeout(
+          () => {
+            if (state.mode === 'text') $('input-text').focus({ preventScroll: true });
+            else {
+              const activeTab = document.querySelector('.mode-tab.is-active');
+              if (activeTab) activeTab.focus({ preventScroll: true });
+            }
+          },
+          prefersReducedMotion() ? 0 : 380,
+        );
+      }
+    });
+  }
+}
+
 function bindEvents() {
   populateLanguageSelect();
   const langSelect = $('lang-select');
@@ -1875,6 +2017,7 @@ function bindEvents() {
   }
   bindModeTabs();
   bindDragAndDrop();
+  bindThumbNav();
 
   const textarea = $('input-text');
   textarea.addEventListener('input', updateCharCount);
@@ -1932,7 +2075,90 @@ function bindEvents() {
   });
 }
 
+// ---------- Procedural Rosette & Warm Paper Counter ----------
+
+function mountRosette() {
+  const host = $('rosette');
+  if (!host || typeof document.createElement('canvas').getContext !== 'function') return;
+  const bandsList = [
+    [
+      { from: 0.7, to: 0.99, waves: 26, lines: 16 },
+      { from: 0.3, to: 0.52, waves: 14, lines: 14 },
+    ],
+    [
+      { from: 0.46, to: 0.74, waves: 18, lines: 16 },
+      { from: 0.08, to: 0.34, waves: 9, lines: 14 },
+    ],
+  ];
+  const size = 760;
+  const R = size / 2;
+  const TAU = Math.PI * 2;
+  for (const bands of bandsList) {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d');
+    if (!g) continue;
+    g.translate(R, R);
+    g.strokeStyle = 'rgba(245, 224, 206, 0.24)';
+    g.lineWidth = size / 1100;
+    for (const { from, to, waves, lines } of bands) {
+      const mid = ((from + to) / 2) * R;
+      const swing = ((to - from) / 2) * R;
+      const steps = waves * 24;
+      for (let l = 0; l < lines; l++) {
+        const shift = (l / lines) * TAU;
+        const lean = Math.cos(shift / 2);
+        g.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const a = (i / steps) * TAU;
+          const r = mid + swing * lean * Math.sin(waves * a + shift);
+          g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        g.stroke();
+      }
+    }
+    host.append(c);
+  }
+}
+
+function mountTerrazzo() {
+  if (typeof document.createElement('canvas').getContext !== 'function') return;
+  const size = 360;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  if (!g) return;
+  let seed = 11;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  g.fillStyle = '#f6f3ee';
+  g.fillRect(0, 0, size, size);
+  const colors = ['#ebe4dc', '#dfd5ca', '#f0ebe4', '#fbf9f6', '#fbf9f6', '#d6c8ba', '#f2d5c4', '#e9dcc3'];
+  for (let i = 0; i < 110; i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const s = 2.5 + rnd() ** 2.4 * 12;
+    const n = 4 + Math.floor(rnd() * 3);
+    const turn = rnd() * 6.3;
+    const pts = Array.from({ length: n }, (_, k) => [
+      Math.cos(turn + (k / n) * 6.283) * s * (0.55 + rnd() * 0.6),
+      Math.sin(turn + (k / n) * 6.283) * s * (0.55 + rnd() * 0.6),
+    ]);
+    g.fillStyle = colors[Math.floor(rnd() * colors.length)];
+    for (const dx of [-size, 0, size]) {
+      for (const dy of [-size, 0, size]) {
+        g.beginPath();
+        pts.forEach(([a, b], k) => g[k ? 'lineTo' : 'moveTo'](x + dx + a, y + dy + b));
+        g.closePath();
+        g.fill();
+      }
+    }
+  }
+  document.body.style.backgroundImage = `url(${c.toDataURL()})`;
+}
+
 async function init() {
+  mountRosette();
+  mountTerrazzo();
   bindEvents();
   applyTranslations();
   updateCharCount();
