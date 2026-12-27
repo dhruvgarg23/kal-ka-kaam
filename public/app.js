@@ -49,6 +49,7 @@ const STATUS_LABELS = {
   planned: 'Planned',
   needs_clarification: 'Needs a quick answer',
   ready: 'Ready',
+  snoozed: 'Snoozed',
   done: 'Done',
   failed: 'Failed',
 };
@@ -1439,6 +1440,201 @@ function formatAmount(amountRupees) {
   return formatIndianRupees(amountRupees);
 }
 
+function formatShortDateTime(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat(state.lang || 'en-IN', {
+      day: 'numeric',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone: 'Asia/Kolkata',
+    }).format(date);
+  } catch {
+    return '';
+  }
+}
+
+function nudgeLanguageFor(task) {
+  if (state.lang && state.lang !== 'en-IN') return normalizeLang(state.lang);
+  return normalizeLang(task?.language || 'en-IN');
+}
+
+function iconSvg(path) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 18 18');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'btn-icon');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', path);
+  svg.append(p);
+  return svg;
+}
+
+function applyUpdatedDetail(updated) {
+  state.originalDetail = updated;
+  state.detail = updated;
+  renderTask(updated);
+  if (state.lang && state.lang !== 'en-IN' && normalizeLang(updated?.task?.language) !== state.lang) {
+    void translateActiveTask(state.lang);
+  }
+  void refreshRecent();
+}
+
+function buildNudgePanel(detail, task) {
+  const nudges = Array.isArray(detail?.nudges) ? detail.nudges : [];
+  const nudgeLang = nudgeLanguageFor(task);
+  const latest = [...nudges].reverse().find((n) => normalizeLang(n.language) === nudgeLang);
+  const controls = [];
+  if (latest) {
+    const audioUrl = `/api/nudges/${encodeURIComponent(latest.id)}/audio`;
+    controls.push(
+      h('audio', { class: 'nudge-audio', controls: true, preload: 'metadata', src: audioUrl }),
+      h(
+        'a',
+        {
+          class: 'ghost action-link',
+          href: audioUrl,
+          download: `kal-ka-kaam-nudge-${latest.language || nudgeLang}.wav`,
+        },
+        tr('downloadNudge'),
+      ),
+    );
+  } else {
+    const btn = h('button', {
+      type: 'button',
+      class: 'ghost nudge-btn',
+      text: tr('btnNudgeMe'),
+      onclick: async () => {
+        btn.disabled = true;
+        btn.textContent = tr('btnNudging');
+        try {
+          const res = await api(`/api/tasks/${encodeURIComponent(task.id)}/nudges`, {
+            method: 'POST',
+            body: JSON.stringify({ language: nudgeLang }),
+          });
+          const nudge = {
+            id: res.nudgeId,
+            taskId: res.taskId,
+            language: res.language,
+            speaker: res.speaker,
+            script: res.script,
+            createdAt: res.createdAt,
+          };
+          const addNudge = (d) =>
+            d ? { ...d, nudges: [...(Array.isArray(d.nudges) ? d.nudges : []), nudge] } : d;
+          const base = state.detail || detail;
+          const next = addNudge(base);
+          state.detail = next;
+          if (state.originalDetail === base) state.originalDetail = next;
+          else if (state.originalDetail) state.originalDetail = addNudge(state.originalDetail);
+          renderTask(state.detail);
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = tr('btnNudgeMe');
+          showError(err && err.status === 503 ? tr('nudgeUnavailable') : friendlyError(err));
+        }
+      },
+    });
+    controls.push(btn);
+  }
+  return h(
+    'div',
+    { class: 'nudge-panel' },
+    h(
+      'div',
+      { class: 'nudge-info' },
+      h('span', { class: 'nudge-title', text: tr('voiceNudgeTitle') }),
+      h('span', { class: 'nudge-hint', text: tr('nudgeHint') }),
+    ),
+    h('div', { class: 'nudge-control' }, ...controls),
+  );
+}
+
+let reminderToastTimer = null;
+
+function showReminderToast(data) {
+  let toast = document.getElementById('reminder-toast');
+  if (!toast) {
+    toast = h('div', {
+      id: 'reminder-toast',
+      class: 'reminder-toast',
+      role: 'status',
+      'aria-live': 'polite',
+    });
+    document.body.append(toast);
+  }
+  const title = data && data.title ? data.title : '';
+  const template = data && data.kind === 'snooze' ? tr('reminderToastSnooze') : tr('reminderToastDeadline');
+  const message = template.replace('{title}', title);
+  const dismiss = h('button', {
+    type: 'button',
+    class: 'toast-dismiss',
+    'aria-label': tr('reminderToastDismiss'),
+    text: '×',
+    onclick: () => {
+      toast.hidden = true;
+    },
+  });
+  toast.replaceChildren(
+    h(
+      'div',
+      { class: 'toast-body' },
+      h('span', { class: 'toast-kicker', text: tr('reminderToastTitle') }),
+      h('span', { class: 'toast-message', text: message }),
+    ),
+    dismiss,
+  );
+  toast.hidden = false;
+  if (reminderToastTimer) clearTimeout(reminderToastTimer);
+  reminderToastTimer = setTimeout(() => {
+    toast.hidden = true;
+  }, 9000);
+}
+
+function handleReminderEvent(data) {
+  if (!data || typeof data !== 'object') return;
+  showReminderToast(data);
+  if (typeof Notification === 'function' && Notification.permission === 'granted') {
+    try {
+      const template = data.kind === 'snooze' ? tr('reminderToastSnooze') : tr('reminderToastDeadline');
+      new Notification(tr('reminderToastTitle'), { body: template.replace('{title}', data.title || '') });
+    } catch {
+      // System notifications are best-effort.
+    }
+  }
+  if (data.taskId && data.taskId === state.currentTaskId) {
+    void loadTask(data.taskId);
+  } else {
+    void refreshRecent();
+  }
+}
+
+function setupReminderStream() {
+  if (typeof EventSource !== 'function') return;
+  let source;
+  try {
+    source = new EventSource('/api/reminders/stream');
+  } catch {
+    return;
+  }
+  source.addEventListener('reminder', (event) => {
+    try {
+      handleReminderEvent(JSON.parse(event.data));
+    } catch {
+      // Ignore malformed reminder payloads.
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    try {
+      source.close();
+    } catch {
+      // ignore
+    }
+  });
+}
+
 function formatDue(hours) {
   if (hours <= 0) return 'now';
   if (hours < 24) return `within ${Math.round(hours)}h`;
@@ -1669,6 +1865,7 @@ function buildTaskCard(detail) {
   const input = detail?.input && typeof detail.input === 'object' ? detail.input : null;
   const plan = task.plan || null;
   const isDone = task.status === 'done';
+  const isSnoozed = task.status === 'snoozed';
   const hasIngestError = Boolean(input && typeof input.ingestError === 'string' && input.ingestError.trim());
 
   const meta = h(
@@ -1681,7 +1878,13 @@ function buildTaskCard(detail) {
     task.vendor ? buildMetaCell(tr('metaVendor'), task.vendor, { wide: true }) : null,
   );
 
-  const statusClass = isDone ? 'status-badge done' : task.status === 'needs_clarification' ? 'status-badge warn' : 'status-badge';
+  const statusClass = isDone
+    ? 'status-badge done'
+    : task.status === 'needs_clarification'
+      ? 'status-badge warn'
+      : isSnoozed
+        ? 'status-badge snoozed'
+        : 'status-badge';
 
   const head = h(
     'div',
@@ -1711,6 +1914,16 @@ function buildTaskCard(detail) {
 
   if (task.whyItMatters) {
     bodyNodes.push(h('p', { class: 'why', text: task.whyItMatters }));
+  }
+
+  if (isSnoozed) {
+    const when = formatShortDateTime(task.snoozedUntil);
+    bodyNodes.push(
+      h('div', {
+        class: 'notice snooze-notice',
+        text: tr('snoozedNotice').replace('{time}', when),
+      }),
+    );
   }
 
   if (plan?.clarifying_questions?.length) {
@@ -1828,6 +2041,23 @@ function buildTaskCard(detail) {
     );
   }
 
+  if (['ready', 'needs_clarification', 'snoozed', 'done'].includes(task.status)) {
+    bodyNodes.push(buildNudgePanel(detail, task));
+  }
+
+  const reminders = Array.isArray(detail?.reminders) ? detail.reminders : [];
+  const nextReminder = reminders
+    .filter((r) => r && r.status === 'scheduled')
+    .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))[0];
+  if (nextReminder) {
+    bodyNodes.push(
+      h('p', {
+        class: 'reminder-line',
+        text: tr('nextReminder').replace('{time}', formatShortDateTime(nextReminder.dueAt)),
+      }),
+    );
+  }
+
   bodyNodes.push(buildCrewSlip(detail));
 
   const checkSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -1837,6 +2067,34 @@ function buildTaskCard(detail) {
   checkPath.setAttribute('pathLength', '1');
   checkPath.setAttribute('d', 'M3.5 9.5L7.2 13.2L14.5 5');
   checkSvg.append(checkPath);
+
+  const snoozeTask = async (button, minutes) => {
+    if (button) button.disabled = true;
+    try {
+      const updated = await api(`/api/tasks/${encodeURIComponent(task.id)}/actions/snooze`, {
+        method: 'POST',
+        body: JSON.stringify({ minutes }),
+      });
+      applyUpdatedDetail(updated);
+    } catch (err) {
+      if (button) button.disabled = false;
+      showError(friendlyError(err));
+    }
+  };
+
+  const wakeTask = async (button) => {
+    if (button) button.disabled = true;
+    try {
+      const updated = await api(`/api/tasks/${encodeURIComponent(task.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'ready' }),
+      });
+      applyUpdatedDetail(updated);
+    } catch (err) {
+      if (button) button.disabled = false;
+      showError(friendlyError(err));
+    }
+  };
 
   const doneBtn = h(
     'button',
@@ -1851,10 +2109,7 @@ function buildTaskCard(detail) {
             method: 'PATCH',
             body: JSON.stringify({ status: nextStatus }),
           });
-          state.originalDetail = updated;
-          state.detail = updated;
-          renderTask(updated);
-          void refreshRecent();
+          applyUpdatedDetail(updated);
         } catch (err) {
           doneBtn.disabled = false;
           showError(friendlyError(err));
@@ -1869,14 +2124,63 @@ function buildTaskCard(detail) {
     }),
   );
 
+  const footerActions = [];
+  if (task.deadlineIso) {
+    footerActions.push(
+      h(
+        'a',
+        {
+          class: 'ghost action-link',
+          href: `/api/tasks/${encodeURIComponent(task.id)}/calendar.ics`,
+          download: '',
+        },
+        iconSvg('M3 5h12v10H3z M3 8h12 M6 3v3 M12 3v3'),
+        h('span', { text: tr('addToCalendar') }),
+      ),
+    );
+  }
+  if (isSnoozed) {
+    footerActions.push(
+      h('button', {
+        type: 'button',
+        class: 'ghost',
+        text: tr('btnWakeNow'),
+        onclick: (event) => void wakeTask(event.currentTarget),
+      }),
+    );
+  } else if (!isDone && ['ready', 'needs_clarification'].includes(task.status)) {
+    footerActions.push(
+      h('button', {
+        type: 'button',
+        class: 'ghost',
+        text: tr('btnSnooze1h'),
+        onclick: (event) => void snoozeTask(event.currentTarget, 60),
+      }),
+      h('button', {
+        type: 'button',
+        class: 'ghost',
+        text: tr('btnSnoozeTomorrow'),
+        onclick: (event) => void snoozeTask(event.currentTarget, 1440),
+      }),
+    );
+  }
+  footerActions.push(doneBtn);
+
   const footer = h(
     'div',
     { class: 'task-footer' },
     h('span', { class: 'hint', text: tr('trustLine') }),
-    doneBtn,
+    h('div', { class: 'task-footer-actions' }, ...footerActions),
   );
 
-  return h('article', { class: isDone ? 'task-card is-done' : 'task-card' }, head, meta, h('div', { class: 'task-body' }, ...bodyNodes), footer);
+  return h(
+    'article',
+    { class: isDone ? 'task-card is-done' : isSnoozed ? 'task-card is-snoozed' : 'task-card' },
+    head,
+    meta,
+    h('div', { class: 'task-body' }, ...bodyNodes),
+    footer,
+  );
 }
 
 function renderTask(detail) {
@@ -1891,7 +2195,13 @@ function renderTask(detail) {
 }
 
 function isTerminalStatus(status) {
-  return status === 'done' || status === 'ready' || status === 'needs_clarification' || status === 'failed';
+  return (
+    status === 'done' ||
+    status === 'ready' ||
+    status === 'snoozed' ||
+    status === 'needs_clarification' ||
+    status === 'failed'
+  );
 }
 
 async function loadTask(taskId) {
@@ -2160,6 +2470,7 @@ async function init() {
   mountRosette();
   mountTerrazzo();
   bindEvents();
+  setupReminderStream();
   applyTranslations();
   updateCharCount();
   renderFileSelection();

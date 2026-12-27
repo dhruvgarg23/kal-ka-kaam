@@ -1546,6 +1546,16 @@ kbd {
   background: linear-gradient(90deg, currentColor 50%, transparent 50%);
 }
 
+.status-badge.snoozed {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+  color: var(--warn);
+}
+
+.status-badge.snoozed::before {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+}
+
 /* Structured fact strip */
 .meta-grid {
   display: flex;
@@ -2152,6 +2162,146 @@ kbd {
   padding: 9px 18px;
 }
 
+.task-footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.action-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+
+.action-link .btn-icon {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Voice nudge + reminder helpers */
+.nudge-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-elevated);
+}
+
+.nudge-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.nudge-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.nudge-hint {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.nudge-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nudge-audio {
+  height: 34px;
+  max-width: 220px;
+}
+
+.reminder-line {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.snooze-notice {
+  background: var(--warn-soft);
+}
+
+/* Reminder toast */
+.reminder-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--deep);
+  color: #fff;
+  box-shadow: 0 12px 32px rgba(28, 25, 23, 0.28);
+}
+
+.reminder-toast[hidden] {
+  display: none;
+}
+
+.toast-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.toast-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.toast-message {
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.toast-dismiss {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.toast-dismiss:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
 /* ---------- Earlier tasks ---------- */
 .recent {
   padding: 14px 16px 12px;
@@ -2290,6 +2440,10 @@ kbd {
   .footer {
     padding-bottom: calc(76px + env(safe-area-inset-bottom));
   }
+
+  .reminder-toast {
+    bottom: calc(74px + env(safe-area-inset-bottom));
+  }
 }
 
 /* ---------- Responsive ---------- */
@@ -2375,6 +2529,20 @@ kbd {
 
   .task-footer {
     padding: 14px 18px;
+  }
+
+  .task-footer-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .task-footer-actions .done-btn {
+    margin-left: auto;
+  }
+
+  .nudge-audio {
+    max-width: 100%;
+    width: 100%;
   }
 
   .step {

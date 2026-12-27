@@ -6,7 +6,7 @@ Built solo for the **Sarvam Year-End Hackathon 2026 · Track 5 — Stop Procrast
 
 **Live demo:** [https://kal-ka-kaam.onrender.com/](https://kal-ka-kaam.onrender.com/)
 
-> **Status:** text, bill photo/PDF and voice-note inputs run end-to-end on Sarvam 105B, Document AI (Vision Extract), Saaras v4 and Mayura Translate, with full UI localization across English + 10 Indian languages, a live Docker deploy on Render and GitHub Actions CI.
+> **Status:** text, bill photo/PDF and voice-note inputs run end-to-end on Sarvam 105B, Document AI (Vision Extract), Saaras v4, Mayura Translate and Sarvam's latest TTS model — with `.ics` calendar export, reminder scheduling, snooze, voice nudges, full UI localization across English + 10 Indian languages, a live Docker deploy on Render and GitHub Actions CI.
 
 ---
 
@@ -20,6 +20,10 @@ Built solo for the **Sarvam Year-End Hackathon 2026 · Track 5 — Stop Procrast
 - Three one-click demo inputs: an electricity bill photo, a LIC renewal voice note and a landlord message in Hinglish.
 - **Sarvam 105B** turns the input (text, transcript or extracted document fields) into a structured plan: title, category, language, deadline, amount, vendor, steps and optional ready-to-use drafts.
 - Live progress: the UI streams stage changes plus "Listening to your voice note…" / "Reading your document…" updates as the job runs, then renders the task card with steps, copyable drafts and mark done / undo.
+- **Calendar export** — download an RFC 5545 `.ics` file with the deadline and four `VALARM` reminders (T-7d, T-1d, T-2h, T-0) from the task card.
+- **Voice nudge** — generate a short spoken reminder in the task/UI language using Sarvam's latest TTS model, play it inline and download the audio. Generated audio is cached by content hash so repeats don't re-bill.
+- **Reminders & snooze** — deadline reminders are scheduled automatically (quiet hours 22:00–07:00 IST respected), the task card shows the next reminder, snooze (1 hour / till tomorrow) reschedules it, and due reminders arrive over SSE as an in-app toast (plus a system notification when permitted).
+- **Full UI localization** — English + 10 Indian languages (`hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `pa-IN`, `od-IN`), including task translation via Mayura.
 - Graceful degraded mode:
   - if Sarvam is unavailable, a deterministic fallback plan is shown and clearly marked;
   - if a voice note or document cannot be read, the task still completes with a safe plan and quick clarifying questions instead of failing.
@@ -46,7 +50,7 @@ There is no build step. `npm start` runs `node src/server.ts`.
 |---|---|
 | `npm start` | Start the server on `http://127.0.0.1:3000` |
 | `npm run dev` | Same, with `node --watch` auto-restart |
-| `npm test` | 73 tests with `node --test` (offline, in-memory SQLite, fake Sarvam clients) |
+| `npm test` | 96 tests with `node --test` (offline, in-memory SQLite, fake Sarvam clients) |
 | `npm run typecheck` | `tsc --noEmit` |
 
 Without `SARVAM_API_KEY`, text inputs still produce a deterministic fallback plan; voice/document uploads end in a guided fallback instead of failing. Both are marked degraded.
@@ -67,6 +71,9 @@ Environment variables are loaded from `.env` in the repo root (existing environm
 | `SARVAM_STT_MODEL` | `saaras:v4` | Sarvam speech-to-text model. |
 | `SARVAM_VISION_MODEL` | `sarvam-vision-v1` | Sarvam Document AI (Vision Extract) model. |
 | `SARVAM_TRANSLATE_MODEL` | `mayura:v1` | Sarvam Mayura translation model. |
+| `SARVAM_TTS_MODEL` | — | TTS model enabled for your Sarvam account (required for voice nudges). |
+| `SARVAM_TTS_SPEAKER` | — | Default voice for voice nudges. |
+| `SARVAM_TTS_VOICES` | — | Optional JSON map of per-language voices, e.g. `{"hi-IN":"<voice-id>"}`. |
 | `SARVAM_REASONING_EFFORT` | `low` | `off`, `low`, `medium`, `high`. |
 | `SARVAM_TEMPERATURE` | `0.2` | Lower is more consistent for structured output. |
 
@@ -78,6 +85,7 @@ Environment variables are loaded from `.env` in the repo root (existing environm
 - **Sarvam Vision Extract / Document AI** (`sarvam-vision-v1`, `POST /doc-ai/v1/job/extract`) runs an async extraction job on bill photos and PDFs with a typed schema (`document_type`, `vendor`, `amount_rupees`, `due_date`, `reference_number`, `action_required`, `summary`), polls job status, then reads normalized fields and per-field confidence from the results.
 - **Saaras v4** (`saaras:v4`, `POST /speech-to-text`, `mode=transcribe`, `language_code=unknown`) transcribes voice notes up to 30 seconds and auto-detects the language. Longer audio is not chunked; the UI limits recordings to 30 seconds.
 - **Mayura** (`mayura:v1`, `POST /translate`, `mode=modern-colloquial`) translates generated plans, steps, drafts and clarifying questions across English + 10 Indian languages (`hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `pa-IN`, `od-IN`).
+- **Sarvam's latest TTS model** (`POST /text-to-speech`) turns short per-language nudge templates into spoken reminders. The model and voice are configured through `SARVAM_TTS_MODEL` / `SARVAM_TTS_SPEAKER` (or `SARVAM_TTS_VOICES`) and are never hardcoded; audio is cached by content hash and streamed from `/api/nudges/:id/audio`.
 
 All calls use the `api-subscription-key` header from server-side env only. Upstream errors are mapped into the app's error envelope; `402` out-of-credits fails fast with a clear hint.
 
@@ -99,9 +107,14 @@ All endpoints return JSON (except static files, sample assets and SSE). Errors u
 | `GET` | `/api/jobs/:id` | Job status plus event log |
 | `GET` | `/api/jobs/:id/events` | SSE stream of job events until the job finishes |
 | `GET` | `/api/tasks` | Recent tasks in the workspace |
-| `GET` | `/api/tasks/:id` | Task + steps + drafts + events + `input` (transcript / extraction) |
+| `GET` | `/api/tasks/:id` | Task + steps + drafts + events + reminders + nudges + `input` (transcript / extraction) |
 | `POST` | `/api/tasks/:id/translate` | `{ "targetLanguage": "hi-IN" }` → translated task view (cached) |
-| `PATCH` | `/api/tasks/:id` | `{ "status": "done" \| "ready" }` or `{ "title": "..." }` |
+| `PATCH` | `/api/tasks/:id` | `{ "status": "done" \| "ready" }` or `{ "title": "..." }`; cancels/reschedules reminders |
+| `GET` | `/api/tasks/:id/calendar.ics` | RFC 5545 `.ics` download with four `VALARM` reminders (ETag/304 supported) |
+| `POST` | `/api/tasks/:id/nudges` | `{ "language"?: "...", "voice"?: "..." }` → `{ nudgeId, audioUrl, script, cached }` |
+| `GET` | `/api/nudges/:id/audio` | Streams the generated nudge audio (`audio/wav`, private cache) |
+| `POST` | `/api/tasks/:id/actions/:action` | `confirm_done` or `snooze` (`{ "minutes"?: 60 }` or `{ "until": ISO }`) |
+| `GET` | `/api/reminders/stream` | SSE stream of due reminder events for the workspace |
 
 `POST /api/inputs` limits: one file per request, 10 MB max, file kind detected from magic bytes only. Errors use the envelope: `400` missing/empty file, `413` too large, `415` unsupported type or content type.
 
@@ -138,13 +151,19 @@ docker run -d -p 3000:3000 --env-file .env -v kk-data:/app/data kal-ka-kaam
 │   │   ├── client.ts          # Sarvam 105B chat client
 │   │   ├── speech.ts          # Saaras v4 speech-to-text client
 │   │   ├── vision.ts          # Sarvam Vision Extract async client
+│   │   ├── translate.ts       # Mayura translation client
+│   │   ├── tts.ts             # Sarvam's latest TTS model client (voice nudges)
 │   │   └── http.ts            # shared retry/error mapping
 │   ├── agent/                 # plan schema, prompts, orchestrator, fallbacks
-│   └── routes/                # session, inputs, tasks, meta, samples
+│   ├── execution/ics.ts       # RFC 5545 calendar generator
+│   ├── nudges/script.ts       # per-language nudge templates
+│   ├── reminders/             # schedule rules, scheduler, SSE hub
+│   └── routes/                # session, inputs, tasks, calendar, nudges, reminders, meta
 ├── public/
 │   ├── index.html / app.js / styles.css   # single-page frontend (no framework)
+│   ├── i18n.js                # 11-language UI strings
 │   └── samples/               # bill.png, lic-renewal.wav demo assets
-├── test/                      # 68 offline tests
+├── test/                      # 96 offline tests
 ├── deploy/README.md           # deployment guide
 ├── Dockerfile / .dockerignore
 ├── .github/workflows/ci.yml
@@ -157,12 +176,10 @@ docker run -d -p 3000:3000 --env-file .env -v kk-data:/app/data kal-ka-kaam
 ## Roadmap
 
 - [x] **Day 1 — Dec 25:** public repo, Fastify skeleton, Sarvam 105B text → structured plan, single-screen UI, tests.
-- [x] **Day 2 — Dec 26:** bill photo/PDF extraction (Vision Extract), voice notes (Saaras v4), capture UI with live progress and source display, upload security, Dockerfile + CI (live deploy pending host choice).
-- [ ] **Day 3 — Dec 27:** calendar `.ics` files, voice reminders, more languages.
+- [x] **Day 2 — Dec 26:** bill photo/PDF extraction (Vision Extract), voice notes (Saaras v4), capture UI with live progress and source display, upload security, Dockerfile + CI, live Render deploy.
+- [x] **Day 3 — Dec 27:** 10 Indian languages + Mayura translation, `.ics` calendar export, voice nudges via Sarvam's latest TTS model, reminder scheduler + snooze + SSE notifications.
 - [ ] **Day 4 — Dec 28:** polish, demo video, optional voice-call reminder.
 - [ ] **Day 5 — Dec 29–30:** freeze, fixes, final submission.
-
-**Live link:** coming on Days 3–4.
 
 ---
 

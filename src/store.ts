@@ -13,7 +13,10 @@ import type {
   JobKind,
   JobRecord,
   JobStatus,
+  NudgeRecord,
   PublicInput,
+  ReminderRecord,
+  ReminderStatus,
   StepRecord,
   TaskDetail,
   TaskRecord,
@@ -87,7 +90,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   plan_json TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  completed_at TEXT
+  completed_at TEXT,
+  snoozed_until TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_workspace ON tasks(workspace_id, created_at);
 
@@ -115,6 +119,36 @@ CREATE TABLE IF NOT EXISTS drafts (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_drafts_task ON drafts(task_id);
+
+CREATE TABLE IF NOT EXISTS reminders (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  offset_key TEXT NOT NULL,
+  channel TEXT NOT NULL DEFAULT 'in_app',
+  due_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'scheduled',
+  created_at TEXT NOT NULL,
+  sent_at TEXT,
+  UNIQUE(task_id, offset_key, channel)
+);
+CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders(status, due_at);
+CREATE INDEX IF NOT EXISTS idx_reminders_task ON reminders(task_id);
+
+CREATE TABLE IF NOT EXISTS nudges (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  language TEXT NOT NULL,
+  speaker TEXT NOT NULL,
+  script TEXT NOT NULL,
+  cache_key TEXT NOT NULL,
+  audio_mime TEXT NOT NULL,
+  audio_bytes BLOB NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_nudges_task ON nudges(task_id);
+CREATE INDEX IF NOT EXISTS idx_nudges_cache ON nudges(cache_key);
 `;
 
 type Row = Record<string, unknown>;
@@ -257,7 +291,45 @@ function mapTask(row: Row): TaskRecord {
     createdAt: str(row.created_at),
     updatedAt: str(row.updated_at),
     completedAt: strOrNull(row.completed_at),
+    snoozedUntil: strOrNull(row.snoozed_until),
   };
+}
+
+function mapReminder(row: Row): ReminderRecord {
+  return {
+    id: str(row.id),
+    taskId: str(row.task_id),
+    workspaceId: str(row.workspace_id),
+    offsetKey: str(row.offset_key),
+    channel: str(row.channel) || 'in_app',
+    dueAt: str(row.due_at),
+    status: str(row.status) as ReminderStatus,
+    createdAt: str(row.created_at),
+    sentAt: strOrNull(row.sent_at),
+  };
+}
+
+function mapNudge(row: Row): NudgeRecord {
+  return {
+    id: str(row.id),
+    taskId: str(row.task_id),
+    workspaceId: str(row.workspace_id),
+    language: str(row.language),
+    speaker: str(row.speaker),
+    script: str(row.script),
+    cacheKey: str(row.cache_key),
+    audioMime: str(row.audio_mime),
+    createdAt: str(row.created_at),
+  };
+}
+
+function bytesFromBlob(value: unknown): Uint8Array {
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (ArrayBuffer.isView(value)) {
+    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  }
+  return new Uint8Array(0);
 }
 
 function mapStep(row: Row): StepRecord {
@@ -304,7 +376,37 @@ export interface UpdateWorkspacePatch {
 export interface TaskPatch {
   title?: string;
   status?: TaskStatus;
+  deadlineIso?: string | null;
   completedAt?: string | null;
+  snoozedUntil?: string | null;
+}
+
+export interface CreateReminderInput {
+  taskId: string;
+  workspaceId: string;
+  offsetKey: string;
+  channel?: string;
+  dueAt: string;
+}
+
+export interface CancelRemindersOptions {
+  keepSnooze?: boolean;
+}
+
+export interface CreateNudgeInput {
+  taskId: string;
+  workspaceId: string;
+  language: string;
+  speaker: string;
+  script: string;
+  cacheKey: string;
+  audioMime: string;
+  audioBytes: Uint8Array;
+}
+
+export interface CachedNudgeAudio {
+  audioMime: string;
+  audioBytes: Uint8Array;
 }
 
 export interface ReplacePlanInput {
@@ -347,13 +449,19 @@ export class Store {
   }
 
   private migrate(): void {
-    const columns = new Set(
+    const inputColumns = new Set(
       (this.db.prepare('PRAGMA table_info(inputs)').all() as Row[]).map((row) => str(row.name)),
     );
     for (const [name, type] of INPUT_MIGRATIONS) {
-      if (!columns.has(name)) {
+      if (!inputColumns.has(name)) {
         this.db.exec(`ALTER TABLE inputs ADD COLUMN ${name} ${type}`);
       }
+    }
+    const taskColumns = new Set(
+      (this.db.prepare('PRAGMA table_info(tasks)').all() as Row[]).map((row) => str(row.name)),
+    );
+    if (!taskColumns.has('snoozed_until')) {
+      this.db.exec('ALTER TABLE tasks ADD COLUMN snoozed_until TEXT');
     }
   }
 
@@ -601,6 +709,14 @@ export class Store {
       sets.push('completed_at = ?');
       values.push(patch.completedAt);
     }
+    if (patch.snoozedUntil !== undefined) {
+      sets.push('snoozed_until = ?');
+      values.push(patch.snoozedUntil);
+    }
+    if (patch.deadlineIso !== undefined) {
+      sets.push('deadline_iso = ?');
+      values.push(patch.deadlineIso);
+    }
     sets.push('updated_at = ?');
     values.push(new Date().toISOString());
     this.db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
@@ -635,7 +751,8 @@ export class Store {
              title = ?, category = ?, language = ?,
              deadline_iso = ?, deadline_source = ?, deadline_confidence = ?,
              amount_rupees = ?, vendor = ?, why_it_matters = ?,
-             status = ?, degraded = ?, plan_json = ?, updated_at = ?
+             status = ?, degraded = ?, plan_json = ?, updated_at = ?,
+             snoozed_until = NULL
            WHERE id = ?`,
         )
         .run(
@@ -699,6 +816,200 @@ export class Store {
     return this.getTask(taskId);
   }
 
+  // ---- reminders ----------------------------------------------------------
+
+  /**
+   * Insert a reminder unless one already exists for (task, offsetKey, channel).
+   * Returns the stored reminder (existing or newly inserted).
+   */
+  createReminder(input: CreateReminderInput): ReminderRecord {
+    const channel = input.channel ?? 'in_app';
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO reminders
+           (id, task_id, workspace_id, offset_key, channel, due_at, status, created_at, sent_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'scheduled', ?, NULL)`,
+      )
+      .run(
+        randomUUID(),
+        input.taskId,
+        input.workspaceId,
+        input.offsetKey,
+        channel,
+        input.dueAt,
+        now,
+      );
+    const row = this.db
+      .prepare('SELECT * FROM reminders WHERE task_id = ? AND offset_key = ? AND channel = ?')
+      .get(input.taskId, input.offsetKey, channel) as Row;
+    return mapReminder(row);
+  }
+
+  /**
+   * Insert or re-activate a reminder for (task, offsetKey, channel) as scheduled.
+   * Used by snooze, where re-snoozing to the same instant must still fire.
+   */
+  upsertActiveReminder(input: CreateReminderInput): ReminderRecord {
+    const channel = input.channel ?? 'in_app';
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO reminders
+           (id, task_id, workspace_id, offset_key, channel, due_at, status, created_at, sent_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'scheduled', ?, NULL)
+         ON CONFLICT(task_id, offset_key, channel) DO UPDATE SET
+           due_at = excluded.due_at,
+           status = 'scheduled',
+           sent_at = NULL`,
+      )
+      .run(
+        randomUUID(),
+        input.taskId,
+        input.workspaceId,
+        input.offsetKey,
+        channel,
+        input.dueAt,
+        now,
+      );
+    const row = this.db
+      .prepare('SELECT * FROM reminders WHERE task_id = ? AND offset_key = ? AND channel = ?')
+      .get(input.taskId, input.offsetKey, channel) as Row;
+    return mapReminder(row);
+  }
+
+  listTaskReminders(taskId: string, workspaceId?: string): ReminderRecord[] {
+    const rows = workspaceId
+      ? (this.db
+          .prepare(
+            'SELECT * FROM reminders WHERE task_id = ? AND workspace_id = ? ORDER BY due_at ASC, created_at ASC',
+          )
+          .all(taskId, workspaceId) as Row[])
+      : (this.db
+          .prepare('SELECT * FROM reminders WHERE task_id = ? ORDER BY due_at ASC, created_at ASC')
+          .all(taskId) as Row[]);
+    return rows.map(mapReminder);
+  }
+
+  listDueReminders(nowIso: string, limit = 100): ReminderRecord[] {
+    const safeLimit = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 100;
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM reminders
+         WHERE status = 'scheduled' AND due_at <= ?
+         ORDER BY due_at ASC, created_at ASC
+         LIMIT ?`,
+      )
+      .all(nowIso, safeLimit) as Row[];
+    return rows.map(mapReminder);
+  }
+
+  /** Atomically transition a scheduled reminder to sent. False if already claimed/cancelled. */
+  claimReminder(id: string, nowIso: string): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE reminders SET status = 'sent', sent_at = ?
+         WHERE id = ? AND status = 'scheduled'`,
+      )
+      .run(nowIso, id);
+    return Number(result.changes) > 0;
+  }
+
+  cancelTaskReminders(taskId: string, options: CancelRemindersOptions = {}): number {
+    const sql = options.keepSnooze
+      ? `UPDATE reminders SET status = 'cancelled'
+         WHERE task_id = ? AND status = 'scheduled' AND offset_key NOT LIKE 'snooze:%'`
+      : `UPDATE reminders SET status = 'cancelled'
+         WHERE task_id = ? AND status = 'scheduled'`;
+    const result = this.db.prepare(sql).run(taskId);
+    return Number(result.changes);
+  }
+
+  // ---- nudges -------------------------------------------------------------
+
+  createNudge(input: CreateNudgeInput): NudgeRecord {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    const bytes = new Uint8Array(input.audioBytes.byteLength);
+    bytes.set(input.audioBytes);
+    this.db
+      .prepare(
+        `INSERT INTO nudges
+           (id, task_id, workspace_id, language, speaker, script, cache_key, audio_mime, audio_bytes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.taskId,
+        input.workspaceId,
+        input.language,
+        input.speaker,
+        input.script,
+        input.cacheKey,
+        input.audioMime,
+        bytes,
+        now,
+      );
+    return {
+      id,
+      taskId: input.taskId,
+      workspaceId: input.workspaceId,
+      language: input.language,
+      speaker: input.speaker,
+      script: input.script,
+      cacheKey: input.cacheKey,
+      audioMime: input.audioMime,
+      createdAt: now,
+    };
+  }
+
+  findNudgeByTaskAndCacheKey(taskId: string, cacheKey: string): NudgeRecord | null {
+    const row = this.db
+      .prepare(
+        'SELECT * FROM nudges WHERE task_id = ? AND cache_key = ? ORDER BY created_at ASC LIMIT 1',
+      )
+      .get(taskId, cacheKey) as Row | undefined;
+    return row ? mapNudge(row) : null;
+  }
+
+  findCachedNudgeAudio(cacheKey: string): CachedNudgeAudio | null {
+    const row = this.db
+      .prepare('SELECT audio_mime, audio_bytes FROM nudges WHERE cache_key = ? ORDER BY created_at ASC LIMIT 1')
+      .get(cacheKey) as Row | undefined;
+    if (!row) return null;
+    const audioBytes = bytesFromBlob(row.audio_bytes);
+    if (audioBytes.byteLength === 0) return null;
+    return { audioMime: str(row.audio_mime) || 'audio/wav', audioBytes };
+  }
+
+  getNudge(id: string, workspaceId?: string): NudgeRecord | null {
+    const row = workspaceId
+      ? (this.db
+          .prepare('SELECT * FROM nudges WHERE id = ? AND workspace_id = ?')
+          .get(id, workspaceId) as Row | undefined)
+      : (this.db.prepare('SELECT * FROM nudges WHERE id = ?').get(id) as Row | undefined);
+    return row ? mapNudge(row) : null;
+  }
+
+  getNudgeAudio(id: string, workspaceId: string): { nudge: NudgeRecord; audioBytes: Uint8Array } | null {
+    const row = this.db
+      .prepare('SELECT * FROM nudges WHERE id = ? AND workspace_id = ?')
+      .get(id, workspaceId) as Row | undefined;
+    if (!row) return null;
+    return { nudge: mapNudge(row), audioBytes: bytesFromBlob(row.audio_bytes) };
+  }
+
+  listNudgesForTask(taskId: string, workspaceId?: string): NudgeRecord[] {
+    const rows = workspaceId
+      ? (this.db
+          .prepare('SELECT * FROM nudges WHERE task_id = ? AND workspace_id = ? ORDER BY created_at ASC')
+          .all(taskId, workspaceId) as Row[])
+      : (this.db
+          .prepare('SELECT * FROM nudges WHERE task_id = ? ORDER BY created_at ASC')
+          .all(taskId) as Row[]);
+    return rows.map(mapNudge);
+  }
+
   getTaskDetail(taskId: string, workspaceId: string): TaskDetail | null {
     const task = this.getTask(taskId);
     if (!task || task.workspaceId !== workspaceId) return null;
@@ -708,6 +1019,8 @@ export class Store {
       steps: this.listSteps(taskId),
       drafts: this.listDrafts(taskId),
       events: this.listTaskEvents(taskId),
+      reminders: this.listTaskReminders(taskId, workspaceId),
+      nudges: this.listNudgesForTask(taskId, workspaceId),
       input: input ? toPublicInput(input) : null,
     };
   }

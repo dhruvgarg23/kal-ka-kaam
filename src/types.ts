@@ -6,12 +6,14 @@ export type TaskStatus =
   | 'planned'
   | 'needs_clarification'
   | 'ready'
+  | 'snoozed'
   | 'done'
   | 'failed';
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
 export type JobKind = 'plan';
 export type InputKind = 'text' | 'voice' | 'image' | 'pdf';
+export type ReminderStatus = 'scheduled' | 'sent' | 'cancelled' | 'failed';
 
 export interface Workspace {
   id: string;
@@ -95,6 +97,32 @@ export interface TaskRecord {
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
+  snoozedUntil: string | null;
+}
+
+export interface ReminderRecord {
+  id: string;
+  taskId: string;
+  workspaceId: string;
+  offsetKey: string;
+  channel: string;
+  dueAt: string;
+  status: ReminderStatus;
+  createdAt: string;
+  sentAt: string | null;
+}
+
+/** Payload published over SSE and persisted as a `reminder` task event. */
+export interface ReminderEvent {
+  type: 'reminder';
+  kind: 'deadline' | 'snooze';
+  reminderId: string;
+  taskId: string;
+  workspaceId: string;
+  title: string;
+  deadlineIso: string | null;
+  offsetKey: string;
+  dueAt: string;
 }
 
 export interface StepRecord {
@@ -120,10 +148,24 @@ export interface DraftRecord {
   createdAt: string;
 }
 
+export interface NudgeRecord {
+  id: string;
+  taskId: string;
+  workspaceId: string;
+  language: string;
+  speaker: string;
+  script: string;
+  cacheKey: string;
+  audioMime: string;
+  createdAt: string;
+}
+
 export interface TaskDetail {
   task: TaskRecord;
   steps: StepRecord[];
   drafts: DraftRecord[];
   events: EventRecord[];
+  reminders: ReminderRecord[];
+  nudges: NudgeRecord[];
   input: PublicInput | null;
 }

@@ -64,6 +64,9 @@ export interface AppConfig {
   sttModel: string;
   visionModel: string;
   translateModel: string;
+  ttsModel: string;
+  ttsSpeaker: string;
+  ttsVoices: Record<string, string>;
   reasoningEffort: ReasoningEffort;
   temperature: number;
   dbPath: string;
@@ -80,6 +83,21 @@ function parseReasoning(value: string | undefined): ReasoningEffort {
   return 'low';
 }
 
+function parseVoiceMap(value: string | undefined): Record<string, string> {
+  if (!value || !value.trim()) return {};
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [language, speaker] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof speaker === 'string' && speaker.trim()) out[language] = speaker.trim();
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const nodeEnv = env.NODE_ENV ?? 'development';
   const port = Number.parseInt(env.PORT ?? '3000', 10);
@@ -93,6 +111,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     sttModel: env.SARVAM_STT_MODEL?.trim() || DEFAULT_STT_MODEL,
     visionModel: env.SARVAM_VISION_MODEL?.trim() || DEFAULT_VISION_MODEL,
     translateModel: env.SARVAM_TRANSLATE_MODEL?.trim() || DEFAULT_TRANSLATE_MODEL,
+    ttsModel: env.SARVAM_TTS_MODEL?.trim() || '',
+    ttsSpeaker: env.SARVAM_TTS_SPEAKER?.trim() || '',
+    ttsVoices: parseVoiceMap(env.SARVAM_TTS_VOICES),
     reasoningEffort: parseReasoning(env.SARVAM_REASONING_EFFORT),
     temperature: Number.isFinite(temperature) ? temperature : 0.2,
     dbPath: env.DATABASE_PATH ?? join(ROOT, 'data', 'kk.db'),

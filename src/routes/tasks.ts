@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { LANGUAGES, type LanguageCode } from '../config.ts';
 import { firstIssueMessage, sendError } from '../http.ts';
 import { SarvamError } from '../sarvam/client.ts';
+import { scheduleRemindersForTask } from '../reminders/schedule.ts';
 import type { TaskDetail } from '../types.ts';
 import type { RouteDeps } from './deps.ts';
 import { ensureWorkspace } from './workspace.ts';
@@ -170,21 +171,38 @@ export function registerTaskRoutes(app: FastifyInstance, deps: RouteDeps): void 
     const task = detail.task;
     const now = new Date().toISOString();
 
-    if (status === 'done' && !['ready', 'needs_clarification', 'done'].includes(task.status)) {
+    if (status === 'done' && !['ready', 'needs_clarification', 'snoozed', 'done'].includes(task.status)) {
       return sendError(reply, 409, 'This task is still being planned.', 'Try again when the plan is ready.');
     }
-    if (status === 'ready' && !['ready', 'needs_clarification', 'done'].includes(task.status)) {
+    if (status === 'ready' && !['ready', 'needs_clarification', 'snoozed', 'done'].includes(task.status)) {
       return sendError(reply, 409, 'This task is still being planned.', 'Try again when the plan is ready.');
     }
 
-    const patch: { status?: 'done' | 'ready'; title?: string; completedAt?: string | null } = {};
+    const patch: {
+      status?: 'done' | 'ready';
+      title?: string;
+      completedAt?: string | null;
+      snoozedUntil?: string | null;
+    } = {};
     if (title !== undefined) patch.title = title;
     if (status !== undefined) {
       patch.status = status;
       patch.completedAt = status === 'done' ? now : null;
+      patch.snoozedUntil = null;
     }
 
     const updated = deps.store.updateTask(task.id, patch) ?? task;
+    if (status === 'done') {
+      deps.store.cancelTaskReminders(task.id);
+    } else if (status === 'ready') {
+      // Clear any pending snooze/deadline reminders, then reschedule future ones.
+      deps.store.cancelTaskReminders(task.id);
+      try {
+        scheduleRemindersForTask(deps.store, updated);
+      } catch {
+        // Rescheduling reminders must never fail the status update.
+      }
+    }
     if (status !== undefined) {
       deps.store.addEvent({
         taskId: task.id,
@@ -194,11 +212,16 @@ export function registerTaskRoutes(app: FastifyInstance, deps: RouteDeps): void 
       });
     }
 
-    return {
-      task: updated,
-      steps: detail.steps,
-      drafts: detail.drafts,
-      events: deps.store.listTaskEvents(task.id),
-    };
+    return (
+      deps.store.getTaskDetail(task.id, workspace.id) ?? {
+        task: updated,
+        steps: detail.steps,
+        drafts: detail.drafts,
+        events: deps.store.listTaskEvents(task.id),
+        reminders: deps.store.listTaskReminders(task.id, workspace.id),
+        nudges: deps.store.listNudgesForTask(task.id, workspace.id),
+        input: detail.input,
+      }
+    );
   });
 }

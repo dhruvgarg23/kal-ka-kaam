@@ -18,6 +18,7 @@ import { SarvamError, extractJson, type ChatClient, type ChatMessage } from '../
 import type { SpeechClient } from '../sarvam/speech.ts';
 import type { VisionClient } from '../sarvam/vision.ts';
 import type { TranslateClient } from '../sarvam/translate.ts';
+import { scheduleRemindersForTask } from '../reminders/schedule.ts';
 import type { Store } from '../store.ts';
 import type { InputKind } from '../types.ts';
 import {
@@ -296,11 +297,18 @@ export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Pro
       }
     }
 
-    store.replacePlan(args.taskId, {
+    const plannedTask = store.replacePlan(args.taskId, {
       plan: finalPlan,
       status: normalized.status,
       degraded,
     });
+    if (plannedTask) {
+      try {
+        scheduleRemindersForTask(store, plannedTask);
+      } catch {
+        // Reminder scheduling must never fail planning.
+      }
+    }
 
     store.addEvent({
       jobId: args.jobId,

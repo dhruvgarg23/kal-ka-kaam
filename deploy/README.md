@@ -54,6 +54,10 @@ The image sets `NODE_ENV=production`, and the app makes the session cookie `Secu
 | `SARVAM_TEMPERATURE` | `0.2` | No | Lower is more consistent for structured output. |
 | `SARVAM_STT_MODEL` | app default | No | Speech-to-text model for voice notes. |
 | `SARVAM_VISION_MODEL` | app default | No | Vision model for bill/PDF images. |
+| `SARVAM_TRANSLATE_MODEL` | app default | No | Translation model for task/UI localization. |
+| `SARVAM_TTS_MODEL` | — | For voice nudges | TTS model enabled for your Sarvam account. Voice nudges return a friendly 503 until set. |
+| `SARVAM_TTS_SPEAKER` | — | For voice nudges | Default voice for voice nudges. |
+| `SARVAM_TTS_VOICES` | — | No | Optional JSON map of per-language voices, e.g. `{"hi-IN":"<voice-id>"}`. |
 | `NODE_ENV` | `production` | No | Keep `production` on hosts. |
 | `HOST` | `0.0.0.0` | No | Must stay `0.0.0.0` inside the container so the host can reach it. |
 | `PORT` | `3000` | No | Platforms often inject their own; the server and health check honour it. |
@@ -77,7 +81,7 @@ Mount a persistent volume (or a host directory you own and that is writable by t
 
 1. Point the host at this repository; it builds from the root `Dockerfile` with no build command or start command override.
 2. Attach a persistent volume/disk mounted at `/app/data`. This single mount covers both the SQLite database and uploaded media.
-3. Set environment variables in the host dashboard or CLI: at minimum `SARVAM_API_KEY` (secret) and `COOKIE_SECURE=true` when served over HTTPS. Leave `HOST=0.0.0.0`; let the platform set `PORT` if it wants (the app and health check read it). Optionally set `SARVAM_BASE_URL`, `SARVAM_CHAT_MODEL`, `SARVAM_REASONING_EFFORT`, `SARVAM_TEMPERATURE`, `SARVAM_STT_MODEL`, `SARVAM_VISION_MODEL`.
+3. Set environment variables in the host dashboard or CLI: at minimum `SARVAM_API_KEY` (secret) and `COOKIE_SECURE=true` when served over HTTPS. Leave `HOST=0.0.0.0`; let the platform set `PORT` if it wants (the app and health check read it). Optionally set `SARVAM_BASE_URL`, `SARVAM_CHAT_MODEL`, `SARVAM_REASONING_EFFORT`, `SARVAM_TEMPERATURE`, `SARVAM_STT_MODEL`, `SARVAM_VISION_MODEL`, `SARVAM_TRANSLATE_MODEL`, and for voice nudges `SARVAM_TTS_MODEL` + `SARVAM_TTS_SPEAKER` (or `SARVAM_TTS_VOICES`).
 4. Set the health check path to `GET /api/health` (port `3000` or `$PORT`). It returns `200` JSON with no paid upstream call.
 5. Deploy or restart. Never commit `.env`; use the platform's secret store.
 

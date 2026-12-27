@@ -8,7 +8,11 @@ import type { AppDeps, RouteDeps } from './routes/deps.ts';
 import { registerSessionRoutes } from './routes/session.ts';
 import { registerInputRoutes } from './routes/inputs.ts';
 import { registerTaskRoutes } from './routes/tasks.ts';
+import { registerCalendarRoutes } from './routes/calendar.ts';
+import { registerNudgeRoutes } from './routes/nudges.ts';
+import { registerReminderRoutes } from './routes/reminders.ts';
 import { registerMetaRoutes } from './routes/meta.ts';
+import { createReminderHub } from './reminders/hub.ts';
 import { runPlanJob, type PlanJobArgs } from './agent/orchestrator.ts';
 import { sendError } from './http.ts';
 
@@ -42,8 +46,10 @@ export async function buildApp(
     },
   });
 
+  const reminderHub = deps.reminderHub ?? createReminderHub();
   const routeDeps: RouteDeps = {
     ...deps,
+    reminderHub,
     schedulePlanJob(args: PlanJobArgs) {
       setImmediate(() => {
         void runPlanJob(
@@ -68,6 +74,9 @@ export async function buildApp(
   registerSessionRoutes(app, routeDeps);
   registerInputRoutes(app, routeDeps);
   registerTaskRoutes(app, routeDeps);
+  registerCalendarRoutes(app, routeDeps);
+  registerNudgeRoutes(app, routeDeps);
+  registerReminderRoutes(app, routeDeps);
 
   for (const [pathname, spec] of Object.entries(STATIC_FILES)) {
     app.get(pathname, async (_request, reply) => {
