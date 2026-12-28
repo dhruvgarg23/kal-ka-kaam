@@ -30,6 +30,7 @@ export const DEFAULT_VISION_MODEL = 'sarvam-vision-v1';
 export const DEFAULT_TRANSLATE_MODEL = 'mayura:v1';
 export const DEFAULT_PRISM_MODEL = 'sarvam-prism';
 export const DEFAULT_COWORK_BASE_URL = 'https://chat.sarvamclaw.sarvam.ai';
+export const DEFAULT_VOICE_AGENTS_BASE_URL = 'https://apps.sarvam.ai';
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 export function loadDotEnv(path = join(ROOT, '.env')): void {
@@ -74,6 +75,16 @@ export interface AppConfig {
   dubbingBaseUrl: string;
   coworkBaseUrl: string;
   coworkAgentId: string;
+  voiceAgentsApiKey: string;
+  voiceAgentsBaseUrl: string;
+  voiceAgentsOrgId: string;
+  voiceAgentsWorkspaceId: string;
+  voiceAgentsAppId: string;
+  voiceAgentsAppVersion: number;
+  voiceAgentsConnectionId: string;
+  voiceAgentsPhoneNumber: string;
+  voiceAgentsWebhookUrl: string;
+  voiceAgentsWebhookSecret: string;
   reasoningEffort: ReasoningEffort;
   temperature: number;
   dbPath: string;
@@ -118,6 +129,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     /\/+$/,
     '',
   );
+  const voiceAgentsBaseUrl = (
+    env.SARVAM_VOICE_AGENTS_BASE_URL?.trim() || DEFAULT_VOICE_AGENTS_BASE_URL
+  ).replace(/\/+$/, '');
+  const voiceAgentsAppVersionRaw = Number.parseInt(env.SARVAM_VOICE_AGENTS_APP_VERSION ?? '1', 10);
+  const voiceAgentsAppVersion =
+    Number.isFinite(voiceAgentsAppVersionRaw) && voiceAgentsAppVersionRaw > 0
+      ? voiceAgentsAppVersionRaw
+      : 1;
+  const voiceAgentsApiKey = (
+    env.SARVAM_VOICE_AGENTS_API_KEY?.trim() ||
+    env.SARVAM_API_KEY?.trim() ||
+    env.SARVAM_API_SUBSCRIPTION_KEY?.trim() ||
+    ''
+  );
   return {
     port: Number.isFinite(port) ? port : 3000,
     host: env.HOST ?? '127.0.0.1',
@@ -135,6 +160,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     dubbingBaseUrl,
     coworkBaseUrl,
     coworkAgentId: env.SARVAM_COWORK_AGENT_ID?.trim() || '',
+    voiceAgentsApiKey,
+    voiceAgentsBaseUrl,
+    voiceAgentsOrgId: env.SARVAM_VOICE_AGENTS_ORG_ID?.trim() || '',
+    voiceAgentsWorkspaceId: env.SARVAM_VOICE_AGENTS_WORKSPACE_ID?.trim() || '',
+    voiceAgentsAppId: env.SARVAM_VOICE_AGENTS_APP_ID?.trim() || '',
+    voiceAgentsAppVersion,
+    voiceAgentsConnectionId: env.SARVAM_VOICE_AGENTS_CONNECTION_ID?.trim() || '',
+    voiceAgentsPhoneNumber: env.SARVAM_VOICE_AGENTS_PHONE_NUMBER?.trim() || '',
+    voiceAgentsWebhookUrl: env.SARVAM_VOICE_AGENTS_WEBHOOK_URL?.trim() || '',
+    voiceAgentsWebhookSecret: env.SARVAM_VOICE_AGENTS_WEBHOOK_SECRET?.trim() || '',
     reasoningEffort: parseReasoning(env.SARVAM_REASONING_EFFORT),
     temperature: Number.isFinite(temperature) ? temperature : 0.2,
     dbPath: env.DATABASE_PATH ?? join(ROOT, 'data', 'kk.db'),

@@ -100,6 +100,7 @@ const state = {
   dubPollTimers: new Map(),
   coworkErrorByTask: {},
   coworkDraftByTask: {},
+  callPhoneByTask: {},
   busy: false,
   mode: 'text',
   submitMode: 'text',
@@ -2254,6 +2255,169 @@ function buildCoworkPanel(detail, task) {
   );
 }
 
+function buildCallPanel(detail, task) {
+  if (!['ready', 'needs_clarification', 'snoozed', 'done'].includes(task.status)) return null;
+  const taskId = task.id;
+  const calls = Array.isArray(detail?.calls)
+    ? detail.calls.filter((call) => call && typeof call === 'object')
+    : [];
+  const configured = state.config?.products?.calls === true;
+  const head = h(
+    'div',
+    { class: 'call-head' },
+    h('span', { class: 'call-title', text: tr('callTitle') }),
+    h('span', { class: 'call-hint', text: tr('callHint') }),
+  );
+  if (!configured) {
+    return h(
+      'section',
+      { class: 'call-panel', 'aria-label': tr('callTitle') },
+      head,
+      h('p', { class: 'call-unavailable', text: tr('callUnavailable') }),
+    );
+  }
+
+  const phoneInput = h('input', {
+    class: 'call-phone-input',
+    id: `call-phone-${taskId}`,
+    type: 'tel',
+    inputmode: 'tel',
+    autocomplete: 'tel',
+    placeholder: '+91 98765 43210',
+    'aria-label': tr('callPhoneLabel'),
+  });
+  phoneInput.value = state.callPhoneByTask[taskId] || '';
+  phoneInput.addEventListener('input', () => {
+    state.callPhoneByTask[taskId] = phoneInput.value;
+  });
+  const errorEl = h('p', { class: 'inline-error call-error', role: 'alert', hidden: true });
+  const btn = h('button', { type: 'submit', class: 'primary call-btn', text: tr('btnCallMe') });
+  const form = h(
+    'form',
+    { class: 'call-form' },
+    h('label', { class: 'call-phone-label', for: `call-phone-${taskId}`, text: tr('callPhoneLabel') }),
+    h('div', { class: 'call-controls' }, phoneInput, btn),
+  );
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (btn.disabled) return;
+    const phoneNumber = phoneInput.value.trim();
+    if (!phoneNumber) {
+      phoneInput.focus();
+      return;
+    }
+    errorEl.hidden = true;
+    errorEl.textContent = '';
+    btn.disabled = true;
+    phoneInput.disabled = true;
+    btn.textContent = tr('btnCalling');
+    try {
+      const res = await api(`/api/tasks/${encodeURIComponent(taskId)}/calls`, {
+        method: 'POST',
+        body: JSON.stringify({ phoneNumber }),
+      });
+      if (state.currentTaskId !== taskId) return;
+      const nextCalls = Array.isArray(res?.calls) ? res.calls : res?.call ? [res.call] : [];
+      const apply = (d) => (d && d.task ? { ...d, calls: nextCalls } : d);
+      state.detail = apply(state.detail);
+      state.originalDetail = apply(state.originalDetail);
+      if (state.detail) renderTask(state.detail);
+    } catch (err) {
+      if (state.currentTaskId !== taskId) return;
+      btn.disabled = false;
+      phoneInput.disabled = false;
+      btn.textContent = tr('btnCallMe');
+      errorEl.textContent =
+        err && err.status === 400
+          ? tr('callInvalidPhone')
+          : err && err.status === 503
+            ? tr('callUnavailable')
+            : friendlyError(err) || tr('callError');
+      errorEl.hidden = false;
+    }
+  });
+
+  const statusKeys = {
+    initiated: 'callInitiated',
+    connected: 'callConnected',
+    no_answer: 'callNoAnswer',
+    busy: 'callBusy',
+    failed: 'callFailed',
+  };
+  const history =
+    calls.length > 0
+      ? h(
+          'div',
+          { class: 'call-history' },
+          h('span', { class: 'call-history-title', text: tr('callHistoryTitle') }),
+          ...calls.map((call) => {
+            const status = Object.prototype.hasOwnProperty.call(statusKeys, call.status)
+              ? call.status
+              : 'initiated';
+            const metaParts = [call.phoneMasked, formatShortDateTime(call.createdAt)];
+            if (typeof call.durationSec === 'number' && call.durationSec > 0) {
+              metaParts.push(
+                tr('callDuration').replace('{seconds}', String(Math.round(call.durationSec))),
+              );
+            }
+            const transcript =
+              Array.isArray(call.transcript) && call.transcript.length > 0
+                ? h(
+                    'details',
+                    { class: 'call-transcript' },
+                    h('summary', { text: tr('callTranscript') }),
+                    h(
+                      'div',
+                      { class: 'call-transcript-body' },
+                      ...call.transcript.map((turn) =>
+                        h(
+                          'p',
+                          {
+                            class:
+                              turn.role === 'user' ? 'call-turn is-user' : 'call-turn is-agent',
+                          },
+                          h('span', {
+                            class: 'call-turn-role',
+                            text: turn.role === 'user' ? tr('coworkYou') : 'Smaran',
+                          }),
+                          h('span', { class: 'call-turn-text', text: turn.text }),
+                        ),
+                      ),
+                    ),
+                  )
+                : null;
+            return h(
+              'div',
+              { class: 'call-item' },
+              h(
+                'div',
+                { class: 'call-item-head' },
+                h('span', {
+                  class: `call-status is-${status}`,
+                  text: tr(statusKeys[status]),
+                }),
+                h('span', {
+                  class: 'call-meta',
+                  text: metaParts.filter(Boolean).join(' · '),
+                }),
+              ),
+              call.failureReason ? h('p', { class: 'call-failure', text: call.failureReason }) : null,
+              transcript,
+            );
+          }),
+        )
+      : null;
+
+  return h(
+    'section',
+    { class: 'call-panel', 'aria-label': tr('callTitle') },
+    head,
+    form,
+    errorEl,
+    history,
+  );
+}
+
 let reminderToastTimer = null;
 
 function showReminderToast(data) {
@@ -2541,6 +2705,9 @@ function buildCrewSlip(detail) {
   if (Array.isArray(detail?.dubs) && detail.dubs.length > 0) {
     crew.push({ name: 'Content Studio', role: tr('crewDubbingRole') });
   }
+  if (Array.isArray(detail?.calls) && detail.calls.length > 0) {
+    crew.push({ name: 'Sarvam Voice Agents', role: tr('crewCallRole') });
+  }
   if (Array.isArray(detail?.coworkMessages) && detail.coworkMessages.length > 0) {
     crew.push({ name: 'Cowork', role: tr('crewCoworkRole') });
   }
@@ -2764,6 +2931,8 @@ function buildTaskCard(detail) {
 
   if (['ready', 'needs_clarification', 'snoozed', 'done'].includes(task.status)) {
     bodyNodes.push(buildNudgePanel(detail, task));
+    const callPanel = buildCallPanel(detail, task);
+    if (callPanel) bodyNodes.push(callPanel);
     const coworkPanel = buildCoworkPanel(detail, task);
     if (coworkPanel) bodyNodes.push(coworkPanel);
   }

@@ -5,6 +5,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_TIMEZONE } from './config.ts';
 import type { Plan } from './agent/schema.ts';
 import type {
+  CallRecord,
+  CallStatus,
+  CallTranscriptTurn,
   CoworkMessageRecord,
   CoworkSessionRecord,
   DraftRecord,
@@ -177,6 +180,22 @@ CREATE TABLE IF NOT EXISTS dubs (
   UNIQUE(nudge_id, target_language)
 );
 CREATE INDEX IF NOT EXISTS idx_dubs_task ON dubs(task_id);
+
+CREATE TABLE IF NOT EXISTS calls (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  attempt_id TEXT NOT NULL,
+  phone_masked TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'initiated',
+  duration_sec REAL,
+  failure_reason TEXT,
+  transcript_json TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_calls_task ON calls(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_calls_attempt ON calls(attempt_id);
 
 CREATE TABLE IF NOT EXISTS cowork_sessions (
   id TEXT PRIMARY KEY,
@@ -426,6 +445,41 @@ function mapDub(row: Row): DubRecord {
   };
 }
 
+function parseCallTranscript(value: unknown): CallTranscriptTurn[] | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    const turns: CallTranscriptTurn[] = [];
+    for (const raw of parsed) {
+      if (!raw || typeof raw !== 'object') continue;
+      const record = raw as Record<string, unknown>;
+      const text = typeof record.text === 'string' ? record.text.trim() : '';
+      if (!text) continue;
+      turns.push({ role: record.role === 'user' ? 'user' : 'agent', text });
+    }
+    return turns.length > 0 ? turns : null;
+  } catch {
+    return null;
+  }
+}
+
+function mapCall(row: Row): CallRecord {
+  return {
+    id: str(row.id),
+    taskId: str(row.task_id),
+    workspaceId: str(row.workspace_id),
+    attemptId: str(row.attempt_id),
+    phoneMasked: str(row.phone_masked),
+    status: str(row.status) as CallStatus,
+    durationSec: numOrNull(row.duration_sec),
+    failureReason: strOrNull(row.failure_reason),
+    transcript: parseCallTranscript(row.transcript_json),
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
+  };
+}
+
 function mapCoworkSession(row: Row): CoworkSessionRecord {
   return {
     id: str(row.id),
@@ -566,6 +620,22 @@ export interface CreateCoworkSessionInput {
   workspaceId: string;
   conversationId: string;
   agentId: string;
+}
+
+export interface CreateCallInput {
+  taskId: string;
+  workspaceId: string;
+  attemptId: string;
+  phoneMasked: string;
+  status?: CallStatus;
+  now?: string;
+}
+
+export interface UpdateCallPatch {
+  status: CallStatus;
+  durationSec?: number | null;
+  failureReason?: string | null;
+  transcript?: CallTranscriptTurn[] | null;
 }
 
 /** Columns added to `inputs` after Day 1; applied additively to existing databases. */
@@ -1287,6 +1357,74 @@ export class Store {
     };
   }
 
+  // ---- Voice Agents outbound calls ----------------------------------------
+
+  createCall(input: CreateCallInput): CallRecord {
+    const id = randomUUID();
+    const now = input.now ?? new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO calls
+           (id, task_id, workspace_id, attempt_id, phone_masked, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.taskId,
+        input.workspaceId,
+        input.attemptId,
+        input.phoneMasked,
+        input.status ?? 'initiated',
+        now,
+        now,
+      );
+    const row = this.db.prepare('SELECT * FROM calls WHERE id = ?').get(id) as Row | undefined;
+    return mapCall(row as Row);
+  }
+
+  listCallsForTask(taskId: string, workspaceId?: string): CallRecord[] {
+    const rows = workspaceId
+      ? (this.db
+          .prepare(
+            'SELECT * FROM calls WHERE task_id = ? AND workspace_id = ? ORDER BY created_at DESC, id DESC',
+          )
+          .all(taskId, workspaceId) as Row[])
+      : (this.db
+          .prepare('SELECT * FROM calls WHERE task_id = ? ORDER BY created_at DESC, id DESC')
+          .all(taskId) as Row[]);
+    return rows.map(mapCall);
+  }
+
+  updateCallByAttempt(attemptId: string, patch: UpdateCallPatch): CallRecord | null {
+    const existing = this.db
+      .prepare('SELECT * FROM calls WHERE attempt_id = ?')
+      .get(attemptId) as Row | undefined;
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE calls
+            SET status = ?,
+                duration_sec = ?,
+                failure_reason = ?,
+                transcript_json = ?,
+                updated_at = ?
+          WHERE attempt_id = ?`,
+      )
+      .run(
+        patch.status,
+        patch.durationSec ?? null,
+        patch.failureReason ?? null,
+        patch.transcript && patch.transcript.length > 0 ? JSON.stringify(patch.transcript) : null,
+        now,
+        attemptId,
+      );
+    const row = this.db
+      .prepare('SELECT * FROM calls WHERE attempt_id = ?')
+      .get(attemptId) as Row | undefined;
+    return row ? mapCall(row) : null;
+  }
+
   // ---- Cowork follow-through chat -----------------------------------------
 
   findCoworkSession(taskId: string, workspaceId: string): CoworkSessionRecord | null {
@@ -1413,6 +1551,7 @@ export class Store {
       reminders: this.listTaskReminders(taskId, workspaceId),
       nudges: this.listNudgesForTask(taskId, workspaceId),
       dubs: this.listDubsForTask(taskId, workspaceId),
+      calls: this.listCallsForTask(taskId, workspaceId),
       coworkMessages: this.listCoworkMessages(taskId, workspaceId),
       input: input ? toPublicInput(input) : null,
     };

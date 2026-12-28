@@ -9,6 +9,7 @@ import { SarvamDictateClient } from './sarvam/dictate.ts';
 import { SarvamPrismClient } from './sarvam/prism.ts';
 import { SarvamDubbingClient } from './sarvam/dubbing.ts';
 import { SarvamCoworkClient } from './sarvam/cowork.ts';
+import { SarvamVoiceAgentsClient } from './sarvam/voiceAgents.ts';
 import { createReminderHub } from './reminders/hub.ts';
 import { ReminderScheduler } from './reminders/scheduler.ts';
 import { buildApp } from './app.ts';
@@ -60,6 +61,16 @@ const cowork = new SarvamCoworkClient({
   apiKey: config.sarvamApiKey,
   baseUrl: config.coworkBaseUrl,
 });
+const voiceAgents = new SarvamVoiceAgentsClient({
+  apiKey: config.voiceAgentsApiKey,
+  baseUrl: config.voiceAgentsBaseUrl,
+  orgId: config.voiceAgentsOrgId,
+  workspaceId: config.voiceAgentsWorkspaceId,
+  appId: config.voiceAgentsAppId,
+  appVersion: config.voiceAgentsAppVersion,
+  connectionId: config.voiceAgentsConnectionId,
+  agentPhoneNumber: config.voiceAgentsPhoneNumber,
+});
 const reminderHub = createReminderHub();
 const scheduler = new ReminderScheduler({
   store,
@@ -79,6 +90,7 @@ const app = await buildApp(
     prism,
     dubbing,
     cowork,
+    voiceAgents,
     reminderHub,
   },
   { logger: true },

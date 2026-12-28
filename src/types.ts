@@ -31,6 +31,27 @@ export interface TaskTriage {
 
 export type DubStatus = 'processing' | 'completed' | 'failed';
 
+export type CallStatus = 'initiated' | 'connected' | 'no_answer' | 'busy' | 'failed';
+
+export interface CallTranscriptTurn {
+  role: 'agent' | 'user';
+  text: string;
+}
+
+export interface CallRecord {
+  id: string;
+  taskId: string;
+  workspaceId: string;
+  attemptId: string;
+  phoneMasked: string;
+  status: CallStatus;
+  durationSec: number | null;
+  failureReason: string | null;
+  transcript: CallTranscriptTurn[] | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DubRecord {
   id: string;
   taskId: string;
@@ -222,6 +243,7 @@ export interface TaskDetail {
   reminders: ReminderRecord[];
   nudges: NudgeRecord[];
   dubs: DubRecord[];
+  calls: CallRecord[];
   coworkMessages: CoworkMessageRecord[];
   input: PublicInput | null;
 }

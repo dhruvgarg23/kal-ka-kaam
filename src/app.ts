@@ -12,6 +12,7 @@ import { registerCalendarRoutes } from './routes/calendar.ts';
 import { registerNudgeRoutes } from './routes/nudges.ts';
 import { registerDubRoutes } from './routes/dubs.ts';
 import { registerCoworkRoutes } from './routes/cowork.ts';
+import { registerCallRoutes } from './routes/calls.ts';
 import { registerReminderRoutes } from './routes/reminders.ts';
 import { registerMetaRoutes } from './routes/meta.ts';
 import { createReminderHub } from './reminders/hub.ts';
@@ -88,6 +89,7 @@ export async function buildApp(
   registerNudgeRoutes(app, routeDeps);
   registerDubRoutes(app, routeDeps);
   registerCoworkRoutes(app, routeDeps);
+  registerCallRoutes(app, routeDeps);
   registerReminderRoutes(app, routeDeps);
 
   for (const [pathname, spec] of Object.entries(STATIC_FILES)) {

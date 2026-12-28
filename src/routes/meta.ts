@@ -101,6 +101,7 @@ export function registerMetaRoutes(app: FastifyInstance, deps: RouteDeps): void 
       prism: Boolean(deps.prism?.configured),
       dubbing: Boolean(deps.dubbing?.configured && deps.tts?.configured),
       cowork: Boolean(deps.cowork?.configured),
+      calls: Boolean(deps.voiceAgents?.configured),
     },
     creditsExhausted: deps.creditsGuard.exhausted,
     limits: {

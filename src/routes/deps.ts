@@ -8,6 +8,7 @@ import type { DictateClient } from '../sarvam/dictate.ts';
 import type { PrismClient } from '../sarvam/prism.ts';
 import type { DubbingClient } from '../sarvam/dubbing.ts';
 import type { CoworkClient } from '../sarvam/cowork.ts';
+import type { VoiceAgentsClient } from '../sarvam/voiceAgents.ts';
 import type { ReminderHub } from '../reminders/hub.ts';
 import type { CreditsGuard, RateLimiter } from '../limits.ts';
 import type { Store } from '../store.ts';
@@ -25,6 +26,7 @@ export interface AppDeps {
   prism?: PrismClient;
   dubbing?: DubbingClient;
   cowork?: CoworkClient;
+  voiceAgents?: VoiceAgentsClient;
   reminderHub?: ReminderHub;
   rateLimiter?: RateLimiter;
   creditsGuard?: CreditsGuard;

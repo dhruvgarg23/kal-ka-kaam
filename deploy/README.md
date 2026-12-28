@@ -58,6 +58,21 @@ The image sets `NODE_ENV=production`, and the app makes the session cookie `Secu
 | `SARVAM_TTS_MODEL` | — | For voice nudges | TTS model enabled for your Sarvam account. Voice nudges return a friendly 503 until set. |
 | `SARVAM_TTS_SPEAKER` | — | For voice nudges | Default voice for voice nudges. |
 | `SARVAM_TTS_VOICES` | — | No | Optional JSON map of per-language voices, e.g. `{"hi-IN":"<voice-id>"}`. |
+| `SARVAM_DICTATE_MODEL` | — | No | Optional Dictate model override. |
+| `SARVAM_PRISM_MODEL` | `sarvam-prism` | No | Sarvam Prism model for task triage. |
+| `SARVAM_DUBBING_BASE_URL` | `<SARVAM_BASE_URL>/dubbing` | No | Content Studio Dubbing API base URL. |
+| `SARVAM_COWORK_BASE_URL` | `https://chat.sarvamclaw.sarvam.ai` | No | Cowork Managed Agents base URL. |
+| `SARVAM_COWORK_AGENT_ID` | — | No | Optional pinned Cowork agent id. |
+| `SARVAM_VOICE_AGENTS_API_KEY` | falls back to `SARVAM_API_KEY` | For calls | **Secret.** Voice Agents workspace API key. |
+| `SARVAM_VOICE_AGENTS_BASE_URL` | `https://apps.sarvam.ai` | No | Voice Agents base URL. |
+| `SARVAM_VOICE_AGENTS_ORG_ID` | — | For calls | Voice Agents organization id. |
+| `SARVAM_VOICE_AGENTS_WORKSPACE_ID` | — | For calls | Voice Agents workspace id. |
+| `SARVAM_VOICE_AGENTS_APP_ID` | — | For calls | Deployed voice agent id. |
+| `SARVAM_VOICE_AGENTS_APP_VERSION` | `1` | No | Deployed voice agent version. |
+| `SARVAM_VOICE_AGENTS_CONNECTION_ID` | — | For calls | Telephony connection id. |
+| `SARVAM_VOICE_AGENTS_PHONE_NUMBER` | — | For calls | Agent phone number in E.164. |
+| `SARVAM_VOICE_AGENTS_WEBHOOK_URL` | — | No | Public webhook URL for call outcomes. |
+| `SARVAM_VOICE_AGENTS_WEBHOOK_SECRET` | — | No | Shared secret for the call webhook. |
 | `NODE_ENV` | `production` | No | Keep `production` on hosts. |
 | `HOST` | `0.0.0.0` | No | Must stay `0.0.0.0` inside the container so the host can reach it. |
 | `PORT` | `3000` | No | Platforms often inject their own; the server and health check honour it. |
@@ -71,7 +86,7 @@ Secrets belong in your hosting platform's environment/secret settings or a local
 
 Limits are in process memory per anonymous workspace/session (no extra config or storage):
 
-- **60 API requests/minute** per session, and **10 heavy jobs/hour** per session (`POST /api/inputs`, uncached `POST /api/tasks/:id/nudges`). Over-limit calls get `429` with `Retry-After` and `code: "rate_limited"` or `"heavy_limit"`.
+- **60 API requests/minute** per session, and **10 heavy jobs/hour** per session (`POST /api/inputs`, uncached `POST /api/tasks/:id/nudges`, new `POST /api/tasks/:id/dubs`, `POST /api/tasks/:id/calls`). Over-limit calls get `429` with `Retry-After` and `code: "rate_limited"` or `"heavy_limit"`.
 - **Credits circuit breaker** — any upstream Sarvam `402` opens a 5-minute guard; new heavy/translation calls fail fast with `402`, `code: "credits_exhausted"` and `Retry-After` instead of repeating paid calls, and the UI shows a localized banner. Cached nudges and translations still serve.
 - Limits and the credits guard reset when the container restarts, and are shared across sessions running in the same single container instance. Run one replica per container unless you add an external limiter.
 

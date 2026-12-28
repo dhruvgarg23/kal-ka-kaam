@@ -12,6 +12,7 @@
 - [ ] Open the live link in a fresh incognito window (or clear cookies and `localStorage`) so the demo starts clean.
 - [ ] Confirm `/api/health` returns `ok: true` and `/api/config` returns `hasSarvamKey: true`, `creditsExhausted: false`, and `products: { dictate: true, prism: true, dubbing: true, cowork: true }`.
 - [ ] Make sure voice nudges and nudge dubbing are configured on the host (`SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER` or `SARVAM_TTS_VOICES` set in Render → Environment). Locally, the same values live in `.env`.
+- [ ] To show phone calls, configure the Voice Agents settings (`SARVAM_VOICE_AGENTS_*`) and keep a phone you can answer nearby; otherwise the call panel shows “Voice calling is not configured right now.”
 - [ ] Use a 1280×800 desktop browser at 100% zoom, bookmarks bar hidden, notifications quiet, system sound on.
 - [ ] Do one dry run of the electricity bill sample so the first live TTS call is warm and the `smaran-follow-through` Cowork agent is already deployed.
 - [ ] When talking about the voice feature, say **“Sarvam’s latest TTS model”** — never name the specific model or paste a docs link.
@@ -31,6 +32,14 @@
 | 0:59–1:12 | Switch back to **English**, click **New chat**, open the **Voice** tab and run the **LIC renewal** sample. Show “Listening to your voice note…”, the transcript with detected language, then the plan and triage chips. | “Or just speak — a 30-second voice note in Hinglish or any Indian language. Sarvam Dictate transcribes and cleans it up, detects the language and builds the same plan.” |
 | 1:12–1:24 | In the **Ask Cowork** panel, type: “I keep putting this off. What’s one tiny first step?” Show the **Asking…** state, then the Cowork reply bubble. | “Stuck? Ask Cowork for one tiny next step or a ready-to-send line — it coaches you in the language you write in.” |
 | 1:24–1:30 | Click **Done** (green done state), then **Undo**. End on the chat thread with the live link visible. | “Mark it done, undo it, and let reminders arrive in the app. Smaran — tomorrow’s work, done today. Try it live at kal-ka-kaam.onrender.com.” |
+
+---
+
+## Optional call shot (adds ~8 seconds)
+
+After the nudge/dub segment, scroll to **Call me about this task**, enter a phone number you can answer, and tap **Call me**. Show the **Call initiated** entry in **Recent calls** (and, if the webhook is configured, the **Connected** status and **Call transcript** after the call ends).
+
+> “Still stuck? Smaran can ring your phone with Sarvam Voice Agents and remind you in your language — then log the call outcome and transcript.”
 
 ---
 

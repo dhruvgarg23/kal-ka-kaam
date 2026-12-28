@@ -15,6 +15,11 @@ import type {
   DubbingLiveStatus,
 } from '../src/sarvam/dubbing.ts';
 import type { CoworkClient } from '../src/sarvam/cowork.ts';
+import type {
+  PlaceCallInput,
+  PlaceCallResult,
+  VoiceAgentsClient,
+} from '../src/sarvam/voiceAgents.ts';
 import type { ExtractionResult, TaskTriage } from '../src/types.ts';
 import type { Plan } from '../src/agent/schema.ts';
 
@@ -350,6 +355,33 @@ export function fakeCowork(
       fake.waits.push({ conversationId, responseId });
       if (fake.errors.waitForReply) throw fake.errors.waitForReply;
       return fake.reply;
+    },
+  };
+  return fake;
+}
+
+export interface FakeVoiceAgents extends VoiceAgentsClient {
+  calls: PlaceCallInput[];
+  attemptId: string;
+  error?: Error;
+}
+
+export function fakeVoiceAgents(
+  options: {
+    configured?: boolean;
+    attemptId?: string;
+    error?: Error;
+  } = {},
+): FakeVoiceAgents {
+  const fake: FakeVoiceAgents = {
+    configured: options.configured ?? true,
+    calls: [],
+    attemptId: options.attemptId ?? 'attempt-1',
+    error: options.error,
+    async placeCall(input: PlaceCallInput): Promise<PlaceCallResult> {
+      fake.calls.push(input);
+      if (fake.error) throw fake.error;
+      return { attemptId: fake.attemptId };
     },
   };
   return fake;

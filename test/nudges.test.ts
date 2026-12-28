@@ -91,6 +91,7 @@ function sampleDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
     reminders: [],
     nudges: [],
     dubs: [],
+    calls: [],
     coworkMessages: [],
     input: null,
     ...overrides,

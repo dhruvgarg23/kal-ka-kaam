@@ -37,7 +37,7 @@ export class RateLimitError extends Error {
         : 'Too many requests. Slow down and try again shortly.';
     const hint =
       code === 'heavy_limit'
-        ? `You can run up to ${heavyLimit} plan jobs or new voice nudges per hour. Try again in ${retryAfterSeconds} seconds.`
+        ? `You can run up to ${heavyLimit} plan jobs, new voice nudges, dubs or calls per hour. Try again in ${retryAfterSeconds} seconds.`
         : `Try again in ${retryAfterSeconds} seconds.`;
     super(message);
     this.name = 'RateLimitError';

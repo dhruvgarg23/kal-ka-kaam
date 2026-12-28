@@ -17,6 +17,7 @@ import {
   fakeDubbing,
   fakeSpeech,
   fakeVision,
+  fakeVoiceAgents,
   waitFor,
 } from './helpers.ts';
 
@@ -758,10 +759,17 @@ test('/api/config exposes product availability flags', async () => {
       sendMessage: async () => 'r',
       waitForReply: async () => 'ok',
     },
+    voiceAgents: fakeVoiceAgents(),
   });
   try {
     const res = await app.inject({ method: 'GET', url: '/api/config' });
-    assert.deepEqual(res.json().products, { dictate: true, prism: true, dubbing: true, cowork: true });
+    assert.deepEqual(res.json().products, {
+      dictate: true,
+      prism: true,
+      dubbing: true,
+      cowork: true,
+      calls: true,
+    });
   } finally {
     await app.close();
   }
@@ -778,7 +786,13 @@ test('/api/config exposes product availability flags', async () => {
   });
   try {
     const res = await app2.inject({ method: 'GET', url: '/api/config' });
-    assert.deepEqual(res.json().products, { dictate: false, prism: false, dubbing: false, cowork: false });
+    assert.deepEqual(res.json().products, {
+      dictate: false,
+      prism: false,
+      dubbing: false,
+      cowork: false,
+      calls: false,
+    });
   } finally {
     await app2.close();
     store2.close();
