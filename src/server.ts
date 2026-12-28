@@ -68,7 +68,7 @@ try {
   const keyState = sarvam.configured
     ? `Sarvam key loaded · model ${config.chatModel}`
     : 'No SARVAM_API_KEY — plans will run in degraded mode';
-  app.log.info(`Kal Ka Kaam → http://${config.host}:${config.port} (${keyState})`);
+  app.log.info(`Smaran → http://${config.host}:${config.port} (${keyState})`);
 } catch (err) {
   app.log.error(err);
   store.close();

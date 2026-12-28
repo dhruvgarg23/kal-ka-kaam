@@ -13,7 +13,7 @@ export const EVENT_DURATION_MINUTES = 15;
 /** RFC 5545 maximum octets per physical content line (excluding CRLF). */
 export const ICS_MAX_LINE_OCTETS = 75;
 
-const PRODUCT_ID = '-//Kal Ka Kaam//Task Calendar//EN';
+const PRODUCT_ID = '-//Smaran//Task Calendar//EN';
 
 /** Thrown when a task cannot be exported because it has no usable deadline. */
 export class NoDeadlineError extends Error {
@@ -153,7 +153,7 @@ function buildDescription(task: TaskRecord, options: BuildTaskCalendarOptions): 
     lines.push(`Why it matters: ${why}`);
   }
   if (lines.length === 0) {
-    lines.push('Added from Kal Ka Kaam.');
+    lines.push('Added from Smaran.');
   }
   return lines.join('\n');
 }
@@ -177,7 +177,7 @@ export function buildTaskCalendar(task: TaskRecord, options: BuildTaskCalendarOp
   const title = task.title.trim() || 'Untitled task';
   const description = buildDescription(task, options);
   const vendor = task.vendor?.trim() ?? '';
-  const uid = `task-${sanitizeUidToken(task.id)}@kalkakaam`;
+  const uid = `task-${sanitizeUidToken(task.id)}@smaran`;
 
   const lines: string[] = [
     'BEGIN:VCALENDAR',

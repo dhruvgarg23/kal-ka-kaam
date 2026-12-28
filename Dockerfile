@@ -1,4 +1,4 @@
-# Kal Ka Kaam — Day 2 runtime image.
+# Smaran — Day 2 runtime image.
 # One container, one persistent volume mounted at /app/data.
 FROM node:24-slim
 

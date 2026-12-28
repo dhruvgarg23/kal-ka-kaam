@@ -1,9 +1,9 @@
 {
-  "name": "kal-ka-kaam",
+  "name": "smaran",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Kal Ka Kaam — a multilingual agent that turns everyday chores into done work. Sarvam Year-End Hackathon, Track 5.",
+  "description": "Smaran — a multilingual agent that turns everyday chores into done work. Sarvam Year-End Hackathon, Track 5.",
   "scripts": {
     "start": "node src/server.ts",
     "dev": "node --watch src/server.ts",

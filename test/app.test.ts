@@ -248,7 +248,7 @@ test('static page is served at /', async () => {
     const page = await app.inject({ method: 'GET', url: '/' });
     assert.equal(page.statusCode, 200);
     assert.match(page.headers['content-type'] ?? '', /text\/html/);
-    assert.match(page.body, /Kal Ka Kaam/);
+    assert.match(page.body, /Smaran/);
     const js = await app.inject({ method: 'GET', url: '/app.js' });
     assert.equal(js.statusCode, 200);
     const css = await app.inject({ method: 'GET', url: '/styles.css' });

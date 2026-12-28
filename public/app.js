@@ -1521,7 +1521,7 @@ function buildNudgePanel(detail, task) {
         {
           class: 'ghost action-link',
           href: audioUrl,
-          download: `kal-ka-kaam-nudge-${latest.language || nudgeLang}.wav`,
+          download: `smaran-nudge-${latest.language || nudgeLang}.wav`,
         },
         tr('downloadNudge'),
       ),

@@ -142,7 +142,7 @@ export function registerNudgeRoutes(app: FastifyInstance, deps: RouteDeps): void
       .header('content-type', nudge.audioMime || 'audio/wav')
       .header('content-length', String(audioBytes.byteLength))
       .header('cache-control', 'private, max-age=3600')
-      .header('content-disposition', `inline; filename="kal-ka-kaam-nudge-${nudge.id}.${extension}"`)
+      .header('content-disposition', `inline; filename="smaran-nudge-${nudge.id}.${extension}"`)
       .send(Buffer.from(audioBytes));
   });
 }

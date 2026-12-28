@@ -178,7 +178,7 @@ test('POST /api/tasks/:id/nudges generates, caches and serves audio', async () =
     assert.equal(audio.statusCode, 200);
     assert.equal(audio.headers['content-type'], 'audio/wav');
     assert.match(String(audio.headers['cache-control']), /private, max-age=3600/);
-    assert.match(String(audio.headers['content-disposition']), /^inline; filename="kal-ka-kaam-nudge-.*\.wav"$/);
+    assert.match(String(audio.headers['content-disposition']), /^inline; filename="smaran-nudge-.*\.wav"$/);
     assert.equal(audio.rawPayload.toString(), `audio:hi-IN:${firstBody.script}`);
 
     const stranger = await app.inject({ method: 'GET', url: firstBody.audioUrl });

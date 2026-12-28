@@ -26,7 +26,7 @@ export function calendarFilename(task: Pick<TaskRecord, 'id' | 'title'>): string
       .toLowerCase()
       .slice(0, MAX_FILENAME_SLUG_CHARS)
       .replace(/-+$/g, '') || 'task';
-  return `kal-ka-kaam-${titleSlug || idSlug}.ics`;
+  return `smaran-${titleSlug || idSlug}.ics`;
 }
 
 function computeEtag(body: string): string {

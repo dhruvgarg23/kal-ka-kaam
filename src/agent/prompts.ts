@@ -2,7 +2,7 @@ import type { ChatMessage } from '../sarvam/client.ts';
 import type { ExtractionResult } from '../types.ts';
 import { DEFAULT_TIMEZONE } from '../config.ts';
 
-const SYSTEM_PROMPT = `You are Kal Ka Kaam, an agent that turns everyday chores into done work for people in India.
+const SYSTEM_PROMPT = `You are Smaran, an agent that turns everyday chores into done work for people in India.
 You receive one messy user input (a worry, a note, a bill description, a message they keep postponing) and return a single task plan as JSON.
 
 Hard rules:

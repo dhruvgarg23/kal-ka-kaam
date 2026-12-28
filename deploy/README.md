@@ -1,6 +1,6 @@
-# Deploying Kal Ka Kaam
+# Deploying Smaran
 
-Kal Ka Kaam runs as **one container plus one persistent volume**. There is no build step: Node 24 runs TypeScript directly (`node src/server.ts`). The container needs no Sarvam key to boot — without a key, planning falls back to the built-in degraded plan — but real plans need `SARVAM_API_KEY` supplied by the host.
+Smaran runs as **one container plus one persistent volume**. There is no build step: Node 24 runs TypeScript directly (`node src/server.ts`). The container needs no Sarvam key to boot — without a key, planning falls back to the built-in degraded plan — but real plans need `SARVAM_API_KEY` supplied by the host.
 
 ## What persists
 
@@ -17,15 +17,15 @@ Nothing else in the container needs to survive a restart. Keep the volume attach
 
 ```bash
 # Build from the repo root (uses Dockerfile + .dockerignore)
-docker build -t kal-ka-kaam .
+docker build -t smaran .
 
 # Run with the data volume, env file and a mapped port
 docker run -d \
-  --name kk \
+  --name smaran \
   -p 3000:3000 \
   --env-file .env \
-  -v kk-data:/app/data \
-  kal-ka-kaam
+  -v smaran-data:/app/data \
+  smaran
 ```
 
 Check it:
@@ -79,8 +79,8 @@ Limits are in process memory per anonymous workspace/session (no extra config or
 
 Mount a persistent volume (or a host directory you own and that is writable by the container process) at **`/app/data`**. The container runs as the image's default user, so a fresh named volume works without any extra ownership setup.
 
-- **Named volume** (local Docker): `-v kk-data:/app/data`.
-- **Host bind mount** (local Docker): `-v "$PWD/kk-data:/app/data"` — make sure the directory is writable by the container.
+- **Named volume** (local Docker): `-v smaran-data:/app/data`.
+- **Host bind mount** (local Docker): `-v "$PWD/smaran-data:/app/data"` — make sure the directory is writable by the container.
 - **Hosted platform**: attach a persistent volume/disk at `/app/data` and keep it across deploys. On hosts that mount an empty volume over `/app/data`, both the database file's parent directory and `UPLOAD_DIR` are created on demand if they are missing — keep `/app/data` writable.
 
 **Backup:** stop the container (or accept a consistent snapshot) and copy the whole `/app/data` directory — the SQLite file with its `-wal`/`-shm` sidecars plus `uploads/`. **Restore:** mount a volume containing that copied directory at `/app/data` and start the container. Back up the volume, not the container.

@@ -835,7 +835,7 @@ test('samples route rejects traversal, unsafe names and missing files without le
     for (const url of paths) {
       const response = await ctx.app.inject({ method: 'GET', url });
       assert.equal(response.statusCode, 404, url);
-      assert.doesNotMatch(response.body, /"dependencies"|kal-ka-kaam|## Day|# Kal Ka Kaam/, url);
+      assert.doesNotMatch(response.body, /"dependencies"|smaran|## Day|# Smaran/, url);
     }
     const packageAttempt = await ctx.app.inject({ method: 'GET', url: '/samples/..%2Fpackage.json' });
     assert.equal(packageAttempt.json().error.status, 404);

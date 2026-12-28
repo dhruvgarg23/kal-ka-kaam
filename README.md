@@ -1,6 +1,6 @@
-# Kal Ka Kaam
+# Smaran
 
-**Tomorrow's work, done today.** Kal Ka Kaam is a multilingual agent that turns everyday chores into done work: tell it what you've been putting off — type it, upload a bill photo/PDF or record a voice note — and it understands the messy input, plans the next step and drafts the boring reply in your language.
+**Tomorrow's work, done today.** Smaran is a multilingual agent that turns everyday chores into done work: tell it what you've been putting off — type it, upload a bill photo/PDF or record a voice note — and it understands the messy input, plans the next step and drafts the boring reply in your language.
 
 Built solo for the **Sarvam Year-End Hackathon 2026 · Track 5 — Stop Procrastinating** (Dec 25–30, 2026).
 
@@ -165,8 +165,8 @@ Job events include the stage sequence `captured → understood → planned → r
 The app ships as **one container plus one persistent volume** at `/app/data` (SQLite database + uploads). See [deploy/README.md](./deploy/README.md) for the Dockerfile, env table and host notes, and [.github/workflows/ci.yml](./.github/workflows/ci.yml) for the Node 24 typecheck + test workflow.
 
 ```bash
-docker build -t kal-ka-kaam .
-docker run -d -p 3000:3000 --env-file .env -v kk-data:/app/data kal-ka-kaam
+docker build -t smaran .
+docker run -d -p 3000:3000 --env-file .env -v smaran-data:/app/data smaran
 ```
 
 **Live link:** [https://kal-ka-kaam.onrender.com/](https://kal-ka-kaam.onrender.com/)

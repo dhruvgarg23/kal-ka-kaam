@@ -96,7 +96,7 @@ test('buildTaskCalendar emits a deterministic RFC 5545 event with four alarms', 
   assert.ok(ics.includes('BEGIN:VCALENDAR\r\n'));
   assert.ok(ics.includes('VERSION:2.0\r\n'));
   assert.ok(ics.includes('BEGIN:VEVENT\r\n'));
-  assert.ok(ics.includes('UID:task-task-123@kalkakaam\r\n'));
+  assert.ok(ics.includes('UID:task-task-123@smaran\r\n'));
   assert.ok(ics.includes(`DTSTAMP:${formatIcsUtc(now)}\r\n`));
   // 18:00 IST == 12:30 UTC
   assert.ok(ics.includes('DTSTART:20261227T123000Z\r\n'));
@@ -148,7 +148,7 @@ test('GET /api/tasks/:id/calendar.ics serves, caches and isolates the calendar',
     });
     assert.equal(res.statusCode, 200);
     assert.match(String(res.headers['content-type']), /^text\/calendar; charset=utf-8/);
-    assert.match(String(res.headers['content-disposition']), /^attachment; filename="kal-ka-kaam-.*\.ics"$/);
+    assert.match(String(res.headers['content-disposition']), /^attachment; filename="smaran-.*\.ics"$/);
     assert.match(String(res.headers['cache-control']), /private, max-age=60/);
     assert.ok(res.body.includes('BEGIN:VCALENDAR'));
     assert.ok(res.body.includes('TRIGGER:-PT0S'));
