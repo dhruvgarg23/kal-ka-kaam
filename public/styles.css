@@ -1356,6 +1356,61 @@ kbd {
   font-weight: 500;
 }
 
+/* ---------- Credits exhausted banner ---------- */
+.credits-banner-wrap {
+  margin-top: 14px;
+}
+
+.credits-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
+  box-shadow: var(--shadow-xs);
+}
+
+.credits-banner-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--danger);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  flex: none;
+}
+
+.credits-banner-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.credits-banner-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--danger);
+}
+
+.credits-banner-body {
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+
+.credits-banner-dismiss {
+  flex: none;
+  padding: 6px 10px;
+  font-size: 12.5px;
+}
+
 /* ---------- Live Progress Stepper ---------- */
 .progress {
   background: var(--card);
@@ -2543,6 +2598,19 @@ kbd {
   .nudge-audio {
     max-width: 100%;
     width: 100%;
+  }
+
+  .credits-banner {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .credits-banner-copy {
+    flex-basis: calc(100% - 40px);
+  }
+
+  .credits-banner-dismiss {
+    margin-left: 36px;
   }
 
   .step {

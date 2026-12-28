@@ -14,6 +14,7 @@ import { registerReminderRoutes } from './routes/reminders.ts';
 import { registerMetaRoutes } from './routes/meta.ts';
 import { createReminderHub } from './reminders/hub.ts';
 import { runPlanJob, type PlanJobArgs } from './agent/orchestrator.ts';
+import { CreditsGuard, RateLimiter, RateLimitError } from './limits.ts';
 import { sendError } from './http.ts';
 
 export interface BuildAppOptions {
@@ -47,9 +48,13 @@ export async function buildApp(
   });
 
   const reminderHub = deps.reminderHub ?? createReminderHub();
+  const rateLimiter = deps.rateLimiter ?? new RateLimiter();
+  const creditsGuard = deps.creditsGuard ?? new CreditsGuard();
   const routeDeps: RouteDeps = {
     ...deps,
     reminderHub,
+    rateLimiter,
+    creditsGuard,
     schedulePlanJob(args: PlanJobArgs) {
       setImmediate(() => {
         void runPlanJob(
@@ -63,6 +68,7 @@ export async function buildApp(
             model: deps.config.chatModel,
             reasoningEffort: deps.config.reasoningEffort,
             temperature: deps.config.temperature,
+            onCreditsExhausted: () => creditsGuard.markExhausted(),
           },
           args,
         );
@@ -98,6 +104,13 @@ export async function buildApp(
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (reply.sent) return;
+    if (error instanceof RateLimitError) {
+      reply.header('retry-after', String(error.retryAfterSeconds));
+      return sendError(reply, 429, error.message, error.hint, {
+        retryAfter: String(error.retryAfterSeconds),
+        code: error.code,
+      });
+    }
     const code = (error as { code?: string }).code ?? '';
     const isMultipart = String(request.headers['content-type'] ?? '')
       .toLowerCase()

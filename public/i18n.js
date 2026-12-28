@@ -16,6 +16,11 @@ export const SUPPORTED_LANGS = [
 
 export const TRANSLATIONS = {
   'en-IN': {
+    creditsBannerTitle: 'Sarvam credits are exhausted',
+    creditsBannerBody: 'Top up your Sarvam credits on Indus, then try again.',
+    creditsBannerDismiss: 'Dismiss',
+    rateLimitMessage: 'Too many requests. Try again in {seconds} seconds.',
+    rateLimitHeavyMessage: 'Hourly limit reached. Try again in {seconds} seconds.',
     status_snoozed: 'Snoozed',
     voiceNudgeTitle: 'Voice nudge',
     nudgeHint: 'A short spoken reminder in your language.',
@@ -158,6 +163,11 @@ export const TRANSLATIONS = {
   },
 
   'hi-IN': {
+    creditsBannerTitle: 'Sarvam क्रेडिट खत्म हो गए हैं',
+    creditsBannerBody: 'Indus पर अपने Sarvam क्रेडिट टॉप अप करें, फिर दोबारा कोशिश करें।',
+    creditsBannerDismiss: 'बंद करें',
+    rateLimitMessage: 'बहुत ज़्यादा अनुरोध हो गए। {seconds} सेकंड बाद फिर कोशिश करें।',
+    rateLimitHeavyMessage: 'इस घंटे की सीमा पूरी हो गई। {seconds} सेकंड बाद फिर कोशिश करें।',
     status_snoozed: 'स्नूज़ किया गया',
     voiceNudgeTitle: 'वॉइस रिमाइंडर',
     nudgeHint: 'आपकी भाषा में एक छोटा बोला हुआ रिमाइंडर।',
@@ -299,6 +309,11 @@ export const TRANSLATIONS = {
   },
 
   'bn-IN': {
+    creditsBannerTitle: 'Sarvam ক্রেডিট শেষ হয়ে গেছে',
+    creditsBannerBody: 'Indus-এ আপনার Sarvam ক্রেডিট টপ আপ করুন, তারপর আবার চেষ্টা করুন।',
+    creditsBannerDismiss: 'বন্ধ করুন',
+    rateLimitMessage: 'অনেক বেশি অনুরোধ এসেছে। {seconds} সেকেন্ড পরে আবার চেষ্টা করুন।',
+    rateLimitHeavyMessage: 'এই ঘণ্টার সীমা পূর্ণ হয়েছে। {seconds} সেকেন্ড পরে আবার চেষ্টা করুন।',
     status_snoozed: 'স্নুজ করা হয়েছে',
     voiceNudgeTitle: 'ভয়েস রিমাইন্ডার',
     nudgeHint: 'আপনার ভাষায় একটি ছোট মুখে বলা রিমাইন্ডার।',
@@ -440,6 +455,11 @@ export const TRANSLATIONS = {
   },
 
   'ta-IN': {
+    creditsBannerTitle: 'Sarvam கிரெடிட்கள் தீர்ந்துவிட்டன',
+    creditsBannerBody: 'Indus-இல் உங்கள் Sarvam கிரெடிட்களை டாப் அப் செய்து, மீண்டும் முயற்சிக்கவும்.',
+    creditsBannerDismiss: 'மூடு',
+    rateLimitMessage: 'அதிக கோரிக்கைகள் வந்துவிட்டன. {seconds} விநாடிகளுக்குப் பிறகு மீண்டும் முயற்சிக்கவும்.',
+    rateLimitHeavyMessage: 'இந்த மணி நேர வரம்பு முடிந்தது. {seconds} விநாடிகளுக்குப் பிறகு மீண்டும் முயற்சிக்கவும்.',
     status_snoozed: 'ஒத்திவைக்கப்பட்டது',
     voiceNudgeTitle: 'குரல் நினைவூட்டல்',
     nudgeHint: 'உங்கள் மொழியில் ஒரு சிறிய பேச்சு நினைவூட்டல்.',
@@ -581,6 +601,11 @@ export const TRANSLATIONS = {
   },
 
   'te-IN': {
+    creditsBannerTitle: 'Sarvam క్రెడిట్‌లు అయిపోయాయి',
+    creditsBannerBody: 'Indusలో మీ Sarvam క్రెడిట్‌లను టాప్ అప్ చేసి, మళ్లీ ప్రయత్నించండి.',
+    creditsBannerDismiss: 'మూసివేయి',
+    rateLimitMessage: 'చాలా ఎక్కువ అభ్యర్థనలు వచ్చాయి. {seconds} సెకన్ల తర్వాత మళ్లీ ప్రయత్నించండి.',
+    rateLimitHeavyMessage: 'ఈ గంట పరిమితి పూర్తయింది. {seconds} సెకన్ల తర్వాత మళ్లీ ప్రయత్నించండి.',
     status_snoozed: 'వాయిదా వేయబడింది',
     voiceNudgeTitle: 'వాయిస్ రిమైండర్',
     nudgeHint: 'మీ భాషలో ఒక చిన్న మాట్లాడే రిమైండర్.',
@@ -722,6 +747,11 @@ export const TRANSLATIONS = {
   },
 
   'gu-IN': {
+    creditsBannerTitle: 'Sarvam ક્રેડિટ ખતમ થઈ ગયા છે',
+    creditsBannerBody: 'Indus પર તમારા Sarvam ક્રેડિટ ટોપ અપ કરો, પછી ફરી પ્રયાસ કરો.',
+    creditsBannerDismiss: 'બંધ કરો',
+    rateLimitMessage: 'બહુ ઘણી વિનંતીઓ થઈ ગઈ છે. {seconds} સેકન્ડ પછી ફરી પ્રયાસ કરો.',
+    rateLimitHeavyMessage: 'આ કલાકની મર્યાદા પૂરી થઈ છે. {seconds} સેકન્ડ પછી ફરી પ્રયાસ કરો.',
     status_snoozed: 'સ્નૂઝ કર્યું',
     voiceNudgeTitle: 'વોઇસ રિમાઇન્ડર',
     nudgeHint: 'તમારી ભાષામાં એક નાનું બોલાતું રિમાઇન્ડર.',
@@ -863,6 +893,11 @@ export const TRANSLATIONS = {
   },
 
   'kn-IN': {
+    creditsBannerTitle: 'Sarvam ಕ್ರೆಡಿಟ್‌ಗಳು ಖಾಲಿಯಾಗಿವೆ',
+    creditsBannerBody: 'Indusನಲ್ಲಿ ನಿಮ್ಮ Sarvam ಕ್ರೆಡಿಟ್‌ಗಳನ್ನು ಟಾಪ್ ಅಪ್ ಮಾಡಿ, ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
+    creditsBannerDismiss: 'ಮುಚ್ಚಿ',
+    rateLimitMessage: 'ತುಂಬಾ ಹೆಚ್ಚು ವಿನಂತಿಗಳು ಬಂದಿವೆ. {seconds} ಸೆಕೆಂಡ್‌ಗಳ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
+    rateLimitHeavyMessage: 'ಈ ಗಂಟೆಯ ಮಿತಿ ತಲುಪಿದೆ. {seconds} ಸೆಕೆಂಡ್‌ಗಳ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.',
     status_snoozed: 'ಮುಂದೂಡಲಾಗಿದೆ',
     voiceNudgeTitle: 'ಧ್ವನಿ ಜ್ಞಾಪನೆ',
     nudgeHint: 'ನಿಮ್ಮ ಭಾಷೆಯಲ್ಲಿ ಒಂದು ಸಣ್ಣ ಮಾತಿನ ಜ್ಞಾಪನೆ.',
@@ -1004,6 +1039,11 @@ export const TRANSLATIONS = {
   },
 
   'ml-IN': {
+    creditsBannerTitle: 'Sarvam ക്രെഡിറ്റുകൾ തീർന്നു',
+    creditsBannerBody: 'Indus-ൽ നിങ്ങളുടെ Sarvam ക്രെഡിറ്റുകൾ ടോപ്പ് അപ്പ് ചെയ്ത് വീണ്ടും ശ്രമിക്കുക.',
+    creditsBannerDismiss: 'അടയ്ക്കുക',
+    rateLimitMessage: 'വളരെയധികം അഭ്യർത്ഥനകൾ വന്നു. {seconds} സെക്കൻഡിന് ശേഷം വീണ്ടും ശ്രമിക്കുക.',
+    rateLimitHeavyMessage: 'ഈ മണിക്കൂറിലെ പരിധി തികഞ്ഞു. {seconds} സെക്കൻഡിന് ശേഷം വീണ്ടും ശ്രമിക്കുക.',
     status_snoozed: 'മാറ്റിവച്ചു',
     voiceNudgeTitle: 'ശബ്ദ ഓർമ്മപ്പെടുത്തൽ',
     nudgeHint: 'നിങ്ങളുടെ ഭാഷയിൽ ഒരു ചെറിയ സംസാര ഓർമ്മപ്പെടുത്തൽ.',
@@ -1145,6 +1185,11 @@ export const TRANSLATIONS = {
   },
 
   'mr-IN': {
+    creditsBannerTitle: 'Sarvam क्रेडिट्स संपली आहेत',
+    creditsBannerBody: 'Indus वर तुमचे Sarvam क्रेडिट्स टॉप अप करा, मग पुन्हा प्रयत्न करा.',
+    creditsBannerDismiss: 'बंद करा',
+    rateLimitMessage: 'खूप जास्त विनंत्या आल्या आहेत. {seconds} सेकंदांनंतर पुन्हा प्रयत्न करा.',
+    rateLimitHeavyMessage: 'या तासाची मर्यादा पूर्ण झाली आहे. {seconds} सेकंदांनंतर पुन्हा प्रयत्न करा.',
     status_snoozed: 'पुढे ढकलले',
     voiceNudgeTitle: 'व्हॉइस रिमाइंडर',
     nudgeHint: 'तुमच्या भाषेत एक छोटा बोलला जाणारा रिमाइंडर.',
@@ -1286,6 +1331,11 @@ export const TRANSLATIONS = {
   },
 
   'pa-IN': {
+    creditsBannerTitle: 'Sarvam ਕ੍ਰੈਡਿਟ ਖਤਮ ਹੋ ਗਏ ਹਨ',
+    creditsBannerBody: 'Indus ਤੇ ਆਪਣੇ Sarvam ਕ੍ਰੈਡਿਟ ਟੌਪ ਅੱਪ ਕਰੋ, ਫਿਰ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।',
+    creditsBannerDismiss: 'ਬੰਦ ਕਰੋ',
+    rateLimitMessage: 'ਬਹੁਤ ਜ਼ਿਆਦਾ ਬੇਨਤੀਆਂ ਆ ਗਈਆਂ। {seconds} ਸਕਿੰਟ ਬਾਅਦ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।',
+    rateLimitHeavyMessage: 'ਇਸ ਘੰਟੇ ਦੀ ਸੀਮਾ ਪੂਰੀ ਹੋ ਗਈ। {seconds} ਸਕਿੰਟ ਬਾਅਦ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।',
     status_snoozed: 'ਅੱਗੇ ਟਾਲਿਆ',
     voiceNudgeTitle: 'ਆਵਾਜ਼ ਰਿਮਾਈਂਡਰ',
     nudgeHint: 'ਤੁਹਾਡੀ ਭਾਸ਼ਾ ਵਿੱਚ ਇੱਕ ਛੋਟਾ ਬੋਲਿਆ ਰਿਮਾਈਂਡਰ।',
@@ -1427,6 +1477,11 @@ export const TRANSLATIONS = {
   },
 
   'od-IN': {
+    creditsBannerTitle: 'Sarvam କ୍ରେଡିଟ୍ ସରିଯାଇଛି',
+    creditsBannerBody: 'Indus ରେ ଆପଣଙ୍କ Sarvam କ୍ରେଡିଟ୍ ଟପ୍ ଅପ୍ କରନ୍ତୁ, ତାପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।',
+    creditsBannerDismiss: 'ବନ୍ଦ କରନ୍ତୁ',
+    rateLimitMessage: 'ବହୁତ ଅଧିକ ଅନୁରୋଧ ଆସିଲା। {seconds} ସେକେଣ୍ଡ ପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।',
+    rateLimitHeavyMessage: 'ଏହି ଘଣ୍ଟାର ସୀମା ପୂରଣ ହେଲା। {seconds} ସେକେଣ୍ଡ ପରେ ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।',
     status_snoozed: 'ପରେ କରିବାକୁ ରଖାଗଲା',
     voiceNudgeTitle: 'ଭଏସ୍ ରିମାଇଣ୍ଡର୍',
     nudgeHint: 'ଆପଣଙ୍କ ଭାଷାରେ ଏକ ଛୋଟ କଥିତ ରିମାଇଣ୍ଡର୍।',

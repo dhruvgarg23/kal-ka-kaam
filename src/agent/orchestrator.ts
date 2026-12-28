@@ -42,6 +42,7 @@ export interface OrchestratorDeps {
   timezone?: string;
   maxTokens?: number;
   now?: () => Date;
+  onCreditsExhausted?: () => void;
 }
 
 export interface PlanJobArgs {
@@ -81,6 +82,9 @@ export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Pro
   const { store } = deps;
   const now = deps.now?.() ?? new Date();
   const timezone = deps.timezone ?? DEFAULT_TIMEZONE;
+  const noteSarvamError = (err: unknown): void => {
+    if (err instanceof SarvamError && err.status === 402) deps.onCreditsExhausted?.();
+  };
 
   try {
     store.updateJob(args.jobId, { status: 'running', error: null });
@@ -151,7 +155,8 @@ export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Pro
             }
             contentText = buildVoicePlanText(result.transcript, language);
             fallbackHints = { language: args.preferredLanguage ?? language };
-          } catch {
+          } catch (err) {
+            noteSarvamError(err);
             degradedReason = 'transcribe_failed';
             ingestFailure = 'voice';
             if (inputId) store.updateInputIngest(inputId, { ingestError: 'transcribe_failed' });
@@ -176,7 +181,8 @@ export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Pro
             }
             contentText = buildDocumentPlanText(extraction);
             fallbackHints = { language: args.preferredLanguage ?? 'en-IN', extraction };
-          } catch {
+          } catch (err) {
+            noteSarvamError(err);
             degradedReason = 'extract_failed';
             ingestFailure = 'document';
             if (inputId) store.updateInputIngest(inputId, { ingestError: 'extract_failed' });
@@ -208,6 +214,7 @@ export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Pro
           });
           content = result.content;
         } catch (err) {
+          noteSarvamError(err);
           degradedReason =
             err instanceof SarvamError ? `sarvam_${err.status}` : 'sarvam_unreachable';
           break;
@@ -292,7 +299,8 @@ export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Pro
           drafts,
           clarifying_questions,
         };
-      } catch {
+      } catch (err) {
+        noteSarvamError(err);
         // Keep the original plan if translation fails.
       }
     }

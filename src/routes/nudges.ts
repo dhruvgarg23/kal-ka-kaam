@@ -3,10 +3,12 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { LANGUAGES } from '../config.ts';
 import { firstIssueMessage, sendError } from '../http.ts';
+import { assertHeavyJob } from '../limits.ts';
 import { buildNudgeScript, resolveNudgeLanguage } from '../nudges/script.ts';
 import { SarvamError } from '../sarvam/client.ts';
 import type { NudgeRecord } from '../types.ts';
 import type { RouteDeps } from './deps.ts';
+import { noteSarvamFailure, rejectIfCreditsExhausted } from './guard.ts';
 import { ensureWorkspace } from './workspace.ts';
 
 const NudgeRequestSchema = z
@@ -98,6 +100,10 @@ export function registerNudgeRoutes(app: FastifyInstance, deps: RouteDeps): void
       return reply.code(201).send({ ...publicNudge(nudge), cached: true });
     }
 
+    const creditsBlocked = rejectIfCreditsExhausted(reply, deps);
+    if (creditsBlocked) return creditsBlocked;
+    assertHeavyJob(deps.rateLimiter, workspace.id);
+
     try {
       const result = await tts.synthesize({
         text: script,
@@ -116,6 +122,7 @@ export function registerNudgeRoutes(app: FastifyInstance, deps: RouteDeps): void
       });
       return reply.code(201).send({ ...publicNudge(nudge), cached: false });
     } catch (err) {
+      noteSarvamFailure(err, deps);
       if (err instanceof SarvamError) {
         return sendError(reply, err.status, err.message, err.hint);
       }

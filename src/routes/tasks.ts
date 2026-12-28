@@ -6,6 +6,7 @@ import { SarvamError } from '../sarvam/client.ts';
 import { scheduleRemindersForTask } from '../reminders/schedule.ts';
 import type { TaskDetail } from '../types.ts';
 import type { RouteDeps } from './deps.ts';
+import { noteSarvamFailure, rejectIfCreditsExhausted } from './guard.ts';
 import { ensureWorkspace } from './workspace.ts';
 
 const TaskPatchSchema = z
@@ -88,6 +89,9 @@ export function registerTaskRoutes(app: FastifyInstance, deps: RouteDeps): void 
       return { ...cached, targetLanguage, translated: true };
     }
 
+    const creditsBlocked = rejectIfCreditsExhausted(reply, deps);
+    if (creditsBlocked) return creditsBlocked;
+
     try {
       const task = detail.task;
       const plan = task.plan;
@@ -149,6 +153,7 @@ export function registerTaskRoutes(app: FastifyInstance, deps: RouteDeps): void 
 
       return { ...translatedDetail, targetLanguage, translated: true };
     } catch (err) {
+      noteSarvamFailure(err, deps);
       if (err instanceof SarvamError) {
         return sendError(reply, err.status, err.message, err.hint);
       }

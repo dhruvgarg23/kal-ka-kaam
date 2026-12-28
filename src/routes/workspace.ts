@@ -1,6 +1,7 @@
 import '@fastify/cookie';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { COOKIE_NAME, DEFAULT_TIMEZONE } from '../config.ts';
+import { assertSessionRequest } from '../limits.ts';
 import type { RouteDeps } from './deps.ts';
 import type { Workspace } from '../types.ts';
 
@@ -26,16 +27,19 @@ export function ensureWorkspace(
   deps: RouteDeps,
 ): Workspace {
   const sid = request.cookies?.[COOKIE_NAME];
-  if (sid) {
-    const existing = deps.store.getWorkspace(sid);
-    if (existing) return existing;
-  }
-  const created = deps.store.createWorkspace({
-    defaultLanguage: 'auto',
-    timezone: DEFAULT_TIMEZONE,
-  });
-  setSessionCookie(reply, created.id, deps);
-  return created;
+  const existing = sid ? deps.store.getWorkspace(sid) : undefined;
+  const workspace =
+    existing ??
+    (() => {
+      const created = deps.store.createWorkspace({
+        defaultLanguage: 'auto',
+        timezone: DEFAULT_TIMEZONE,
+      });
+      setSessionCookie(reply, created.id, deps);
+      return created;
+    })();
+  assertSessionRequest(deps.rateLimiter, workspace.id);
+  return workspace;
 }
 
 export function publicWorkspace(workspace: Workspace): Workspace {

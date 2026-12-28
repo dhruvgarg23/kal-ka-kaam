@@ -67,6 +67,14 @@ The image sets `NODE_ENV=production`, and the app makes the session cookie `Secu
 
 Secrets belong in your hosting platform's environment/secret settings or a local untracked `.env` passed via `--env-file`. The image contains no `.env` and no key.
 
+## Runtime limits and credits behaviour
+
+Limits are in process memory per anonymous workspace/session (no extra config or storage):
+
+- **60 API requests/minute** per session, and **10 heavy jobs/hour** per session (`POST /api/inputs`, uncached `POST /api/tasks/:id/nudges`). Over-limit calls get `429` with `Retry-After` and `code: "rate_limited"` or `"heavy_limit"`.
+- **Credits circuit breaker** — any upstream Sarvam `402` opens a 5-minute guard; new heavy/translation calls fail fast with `402`, `code: "credits_exhausted"` and `Retry-After` instead of repeating paid calls, and the UI shows a localized banner. Cached nudges and translations still serve.
+- Limits and the credits guard reset when the container restarts, and are shared across sessions running in the same single container instance. Run one replica per container unless you add an external limiter.
+
 ## Volume and backups
 
 Mount a persistent volume (or a host directory you own and that is writable by the container process) at **`/app/data`**. The container runs as the image's default user, so a fresh named volume works without any extra ownership setup.

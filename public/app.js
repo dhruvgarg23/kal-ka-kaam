@@ -192,11 +192,12 @@ async function translateActiveTask(targetLang) {
     state.translating = false;
     state.detail = result;
     renderTask(result);
-  } catch {
+  } catch (err) {
     if (seq !== state.translateSeq || state.currentTaskId !== taskId) return;
     state.translating = false;
     renderTask(state.detail);
-    showError(tr('translateFailed'));
+    if (err && (err.status === 402 || err.status === 429)) showError(friendlyError(err));
+    else showError(tr('translateFailed'));
   }
 }
 
@@ -288,15 +289,39 @@ async function api(path, options = {}) {
     const hint = envelope.hint ? ` ${envelope.hint}` : '';
     const error = new Error(`${message}${hint}`);
     error.status = envelope.status || response.status;
+    error.code = typeof envelope.code === 'string' ? envelope.code : '';
     error.hint = envelope.hint || '';
     error.requestId = envelope.requestId || '';
-    error.retryAfter = envelope.retryAfter;
+    error.retryAfter = envelope.retryAfter ?? response.headers.get('retry-after') ?? '';
+    if (error.status === 402) showCreditsBanner();
     throw error;
   }
   return data;
 }
 
+function showCreditsBanner() {
+  const banner = $('credits-banner');
+  if (!banner) return;
+  banner.hidden = false;
+}
+
+function retrySeconds(value) {
+  const seconds = Number.parseInt(String(value ?? ''), 10);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : 60;
+}
+
 function friendlyError(err) {
+  if (err && typeof err === 'object') {
+    if (err.status === 402) {
+      showCreditsBanner();
+      return tr('creditsBannerBody');
+    }
+    if (err.status === 429) {
+      const seconds = retrySeconds(err.retryAfter);
+      const key = err.code === 'heavy_limit' ? 'rateLimitHeavyMessage' : 'rateLimitMessage';
+      return tr(key).replace('{seconds}', String(seconds));
+    }
+  }
   if (err instanceof Error && err.message) return err.message;
   if (typeof err === 'string' && err) return err;
   return 'Something went wrong. Try again.';
@@ -2329,6 +2354,14 @@ function bindEvents() {
   bindDragAndDrop();
   bindThumbNav();
 
+  const creditsDismiss = $('credits-banner-dismiss');
+  if (creditsDismiss) {
+    creditsDismiss.addEventListener('click', () => {
+      const banner = $('credits-banner');
+      if (banner) banner.hidden = true;
+    });
+  }
+
   const textarea = $('input-text');
   textarea.addEventListener('input', updateCharCount);
   textarea.addEventListener('keydown', (event) => {
@@ -2482,6 +2515,9 @@ async function init() {
     state.config = configResult.value;
     if (state.config && state.config.hasSarvamKey === false) {
       $('input-hint').textContent = 'No Sarvam key on the server — plans will use the safe fallback until SARVAM_API_KEY is set.';
+    }
+    if (state.config && state.config.creditsExhausted === true) {
+      showCreditsBanner();
     }
   }
   if (sampleResult.status === 'fulfilled') {

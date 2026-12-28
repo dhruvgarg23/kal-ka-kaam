@@ -96,6 +96,11 @@ export function registerMetaRoutes(app: FastifyInstance, deps: RouteDeps): void 
     maxTextChars: MAX_TEXT_CHARS,
     hasSarvamKey: deps.sarvam.configured,
     timezone: DEFAULT_TIMEZONE,
+    creditsExhausted: deps.creditsGuard.exhausted,
+    limits: {
+      requestsPerMinute: deps.rateLimiter.sessionLimit,
+      heavyJobsPerHour: deps.rateLimiter.heavyLimit,
+    },
   }));
 
   app.get('/api/samples', async (request, reply) => {

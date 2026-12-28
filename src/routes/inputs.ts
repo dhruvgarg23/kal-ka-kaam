@@ -5,8 +5,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { LANGUAGES, MAX_TEXT_CHARS, MAX_UPLOAD_BYTES, type LanguageCode } from '../config.ts';
 import { firstIssueMessage, sendError } from '../http.ts';
+import { assertHeavyJob } from '../limits.ts';
 import { sniffMedia } from '../media.ts';
 import type { RouteDeps } from './deps.ts';
+import { rejectIfCreditsExhausted } from './guard.ts';
 import { ensureWorkspace } from './workspace.ts';
 
 const TextInputSchema = z
@@ -97,6 +99,9 @@ async function handleMultipartInput(
   }
 
   const workspace = ensureWorkspace(request, reply, deps);
+  const creditsBlocked = rejectIfCreditsExhausted(reply, deps);
+  if (creditsBlocked) return creditsBlocked;
+  assertHeavyJob(deps.rateLimiter, workspace.id);
   const uploadDir = deps.config.uploadDir;
   await mkdir(uploadDir, { recursive: true });
   const mediaKey = `${randomUUID()}.${sniffed.ext}`;
@@ -155,6 +160,9 @@ export function registerInputRoutes(app: FastifyInstance, deps: RouteDeps): void
     }
 
     const workspace = ensureWorkspace(request, reply, deps);
+    const creditsBlocked = rejectIfCreditsExhausted(reply, deps);
+    if (creditsBlocked) return creditsBlocked;
+    assertHeavyJob(deps.rateLimiter, workspace.id);
     const rawText = parsed.data.text;
     const preferredLanguage = parsed.data.language;
 
