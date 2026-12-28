@@ -12,7 +12,7 @@ Built solo for the **Sarvam Year-End Hackathon 2026** — **Resolution 05 · Sto
 
 ## What works today
 
-- Single-screen responsive web app at `/` — no signup, no framework, no build step.
+- Chat-style responsive web app at `/` — a sidebar of earlier tasks, a conversation thread with user and Smaran messages, and a bottom composer for text, photo/PDF and voice. No signup, no framework, no build step.
 - Anonymous workspace scoped by an `httpOnly` cookie; optional contact fields.
 - **Type** a chore (up to 4,000 characters) in English, Hinglish, Hindi or other Indian scripts.
 - **Photo / PDF** upload (PNG, JPEG, TIFF, PDF; up to 10 MB) — Sarvam **Vision Extract** (`sarvam-vision-v1`) reads the vendor, amount, due date, reference number and action required, then shows what it read with per-field confidence.
@@ -26,7 +26,7 @@ Built solo for the **Sarvam Year-End Hackathon 2026** — **Resolution 05 · Sto
 - **Dub the nudge with Content Studio** — once a voice nudge exists, pick another Indian language and dub it through Sarvam's Content Studio Dubbing API: the app uploads the nudge audio, starts the job, shows live progress while polling, then plays and offers the dubbed audio for download. Completed dubs are cached per nudge + target language, and failed jobs can be retried.
 - **Ask Cowork** — on planned tasks, ask the deployed Cowork agent for one tiny next step or a ready-to-send line. The app creates, versions and deploys a `smaran-follow-through` Managed Agent once (or uses a pinned `SARVAM_COWORK_AGENT_ID`), keeps one Cowork conversation per task, stores the chat, and replies in the language you wrote in.
 - **Reminders & snooze** — deadline reminders are scheduled automatically (quiet hours 22:00–07:00 IST respected), the task card shows the next reminder, snooze (1 hour / till tomorrow) reschedules it, and due reminders arrive over SSE as an in-app toast (plus a system notification when permitted).
-- **Full UI localization** — English + 10 Indian languages (`hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `pa-IN`, `od-IN`), including task translation via Mayura and all new triage, dubbing and Cowork controls (174 UI keys per language).
+- **Full UI localization** — English + 10 Indian languages (`hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `pa-IN`, `od-IN`), including task translation via Mayura and all new triage, dubbing and Cowork controls (181 UI keys per language).
 - **Rate limits & credits resilience** — sliding-window limits per anonymous session (60 API requests/min, 10 heavy jobs/hour) return a localized `429` with `Retry-After`; any upstream Sarvam `402` trips a 5-minute credits guard that fails new heavy work fast with a friendly `402` and shows a localized "Sarvam credits are exhausted" banner in the UI (cached translations and nudges stay available). See [Limits & credits resilience](#limits--credits-resilience).
 - Graceful degraded mode:
   - if Sarvam is unavailable, a deterministic fallback plan is shown and clearly marked;
@@ -134,7 +134,7 @@ Limits are enforced in memory per anonymous workspace/session (the `kk_sid` cook
 
 | Home | Result with voice nudge |
 |---|---|
-| ![Home screen](docs/screenshots/desktop-home.png) | ![Result card](docs/screenshots/desktop-result.png) |
+| ![Chat home](docs/screenshots/desktop-home.png) | ![Task in chat thread](docs/screenshots/desktop-result.png) |
 
 | Hindi UI + translated plan | Mobile result |
 |---|---|
@@ -226,7 +226,7 @@ docker run -d -p 3000:3000 --env-file .env -v smaran-data:/app/data smaran
 │   └── routes/                # session, inputs, tasks, calendar, nudges, dubs, cowork, reminders, meta, guard
 ├── public/
 │   ├── index.html / app.js / styles.css   # single-page frontend (no framework)
-│   ├── i18n.js                # 11-language UI strings (174 keys/language)
+│   ├── i18n.js                # 11-language UI strings (181 keys/language)
 │   └── samples/               # bill.png, lic-renewal.wav demo assets
 ├── docs/
 │   ├── DEMO_SCRIPT.md         # 90-second demo shot list
@@ -246,7 +246,7 @@ docker run -d -p 3000:3000 --env-file .env -v smaran-data:/app/data smaran
 - [x] **Day 1 — Dec 25:** public repo, Fastify skeleton, Sarvam 105B text → structured plan, single-screen UI, tests.
 - [x] **Day 2 — Dec 26:** bill photo/PDF extraction (Vision Extract), voice notes (Saaras v4), capture UI with live progress and source display, upload security, Dockerfile + CI, live Render deploy.
 - [x] **Day 3 — Dec 27:** 10 Indian languages + Mayura translation, `.ics` calendar export, voice nudges via Sarvam's latest TTS model, reminder scheduler + snooze + SSE notifications.
-- [x] **Day 4 — Dec 28:** Sarvam Prism triage strip, Dictate voice transcription (Saaras fallback), Content Studio dub-nudge flow, Cowork follow-through chat, 60/min + 10/hour per-session rate limits with `Retry-After`, 402 credits guard + localized banner, README screenshots, 90-second demo script, docs and tests.
+- [x] **Day 4 — Dec 28:** Sarvam Prism triage strip, Dictate voice transcription (Saaras fallback), Content Studio dub-nudge flow, Cowork follow-through chat, chat-style workspace UI (sidebar, conversation thread, bottom composer), 60/min + 10/hour per-session rate limits with `Retry-After`, 402 credits guard + localized banner, README screenshots, 90-second demo script, docs and tests.
 - [ ] **Day 5 — Dec 29–30:** demo video upload, freeze, fixes, final submission.
 
 ---

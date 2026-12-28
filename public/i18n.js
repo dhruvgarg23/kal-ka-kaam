@@ -191,6 +191,13 @@ export const TRANSLATIONS = {
     coworkYou: 'You',
     coworkCoach: 'Cowork',
     coworkUnavailable: 'Cowork is not available right now.',
+    newChat: 'New chat',
+    sidebarAria: 'Chats and tasks',
+    toggleSidebar: 'Toggle sidebar',
+    closeSidebar: 'Close sidebar',
+    recentEmpty: 'No tasks yet — start one below.',
+    thinkingLabel: 'Thinking…',
+    composerLabel: 'Message Smaran',
   },
 
   'hi-IN': {
@@ -368,6 +375,13 @@ export const TRANSLATIONS = {
     coworkYou: 'आप',
     coworkCoach: 'Cowork',
     coworkUnavailable: 'Cowork अभी उपलब्ध नहीं है।',
+    newChat: 'नई चैट',
+    sidebarAria: 'चैट और काम',
+    toggleSidebar: 'साइडबार टॉगल करें',
+    closeSidebar: 'साइडबार बंद करें',
+    recentEmpty: 'अभी कोई काम नहीं — नीचे से शुरू करें।',
+    thinkingLabel: 'सोच रहे हैं…',
+    composerLabel: 'Smaran को संदेश भेजें',
   },
 
   'bn-IN': {
@@ -545,6 +559,13 @@ export const TRANSLATIONS = {
     coworkYou: 'আপনি',
     coworkCoach: 'Cowork',
     coworkUnavailable: 'Cowork এখন উপলব্ধ নয়।',
+    newChat: 'নতুন চ্যাট',
+    sidebarAria: 'চ্যাট ও কাজ',
+    toggleSidebar: 'সাইডবার টগল করুন',
+    closeSidebar: 'সাইডবার বন্ধ করুন',
+    recentEmpty: 'এখনও কোনো কাজ নেই — নিচে থেকে শুরু করুন।',
+    thinkingLabel: 'ভেবে দেখছি…',
+    composerLabel: 'Smaran-কে বার্তা পাঠান',
   },
 
   'ta-IN': {
@@ -722,6 +743,13 @@ export const TRANSLATIONS = {
     coworkYou: 'நீங்கள்',
     coworkCoach: 'Cowork',
     coworkUnavailable: 'Cowork இப்போது கிடைக்கவில்லை.',
+    newChat: 'புதிய அரட்டை',
+    sidebarAria: 'அரட்டைகள் மற்றும் பணிகள்',
+    toggleSidebar: 'பக்கப்பட்டியை மாற்று',
+    closeSidebar: 'பக்கப்பட்டியை மூடு',
+    recentEmpty: 'இன்னும் பணிகள் இல்லை — கீழே தொடங்குங்கள்.',
+    thinkingLabel: 'யோசிக்கிறேன்…',
+    composerLabel: 'Smaran-க்கு செய்தி அனுப்புங்கள்',
   },
 
   'te-IN': {
@@ -899,6 +927,13 @@ export const TRANSLATIONS = {
     coworkYou: 'మీరు',
     coworkCoach: 'Cowork',
     coworkUnavailable: 'Cowork ఇప్పుడు అందుబాటులో లేదు.',
+    newChat: 'కొత్త చాట్',
+    sidebarAria: 'చాట్‌లు మరియు పనులు',
+    toggleSidebar: 'సైడ్‌బార్ మార్చండి',
+    closeSidebar: 'సైడ్‌బార్ మూసివేయండి',
+    recentEmpty: 'ఇంకా పనులు లేవు — కింద ప్రారంభించండి.',
+    thinkingLabel: 'ఆలోచిస్తున్నాను…',
+    composerLabel: 'Smaranకు సందేశం పంపండి',
   },
 
   'gu-IN': {
@@ -1076,6 +1111,13 @@ export const TRANSLATIONS = {
     coworkYou: 'તમે',
     coworkCoach: 'Cowork',
     coworkUnavailable: 'Cowork હાલ ઉપલબ્ધ નથી.',
+    newChat: 'નવી ચેટ',
+    sidebarAria: 'ચેટ અને કામો',
+    toggleSidebar: 'સાઇડબાર ટૉગલ કરો',
+    closeSidebar: 'સાઇડબાર બંધ કરો',
+    recentEmpty: 'હજી કોઈ કામ નથી — નીચે શરૂ કરો.',
+    thinkingLabel: 'વિચારી રહ્યું છું…',
+    composerLabel: 'Smaran ને સંદેશ મોકલો',
   },
 
   'kn-IN': {
@@ -1253,6 +1295,13 @@ export const TRANSLATIONS = {
     coworkYou: 'ನೀವು',
     coworkCoach: 'Cowork',
     coworkUnavailable: 'Cowork ಈಗ ಲಭ್ಯವಿಲ್ಲ.',
+    newChat: 'ಹೊಸ ಚಾಟ್',
+    sidebarAria: 'ಚಾಟ್‌ಗಳು ಮತ್ತು ಕೆಲಸಗಳು',
+    toggleSidebar: 'ಸೈಡ್‌ಬಾರ್ ಬದಲಿಸಿ',
+    closeSidebar: 'ಸೈಡ್‌ಬಾರ್ ಮುಚ್ಚಿ',
+    recentEmpty: 'ಇನ್ನೂ ಕೆಲಸಗಳಿಲ್ಲ — ಕೆಳಗೆ ಪ್ರಾರಂಭಿಸಿ.',
+    thinkingLabel: 'ಯೋಚಿಸುತ್ತಿದೆ…',
+    composerLabel: 'Smaran ಗೆ ಸಂದೇಶ ಕಳುಹಿಸಿ',
   },
 
   'ml-IN': {
@@ -1430,6 +1479,13 @@ export const TRANSLATIONS = {
     coworkYou: 'നിങ്ങൾ',
     coworkCoach: 'Cowork',
     coworkUnavailable: 'Cowork ഇപ്പോൾ ലഭ്യമല്ല.',
+    newChat: 'പുതിയ ചാറ്റ്',
+    sidebarAria: 'ചാറ്റുകളും ജോലികളും',
+    toggleSidebar: 'സൈഡ്ബാർ മാറ്റുക',
+    closeSidebar: 'സൈഡ്ബാർ അടയ്ക്കുക',
+    recentEmpty: 'ഇതുവരെ ജോലികളില്ല — താഴെ തുടങ്ങുക.',
+    thinkingLabel: 'ആലോചിക്കുന്നു…',
+    composerLabel: 'Smaran-ന് സന്ദേശം അയക്കുക',
   },
 
   'mr-IN': {
@@ -1607,6 +1663,13 @@ export const TRANSLATIONS = {
     coworkYou: 'तुम्ही',
     coworkCoach: 'Cowork',
     coworkUnavailable: 'Cowork सध्या उपलब्ध नाही.',
+    newChat: 'नवीन चॅट',
+    sidebarAria: 'चॅट आणि कामे',
+    toggleSidebar: 'साइडबार टॉगल करा',
+    closeSidebar: 'साइडबार बंद करा',
+    recentEmpty: 'अजून कामे नाहीत — खाली सुरू करा.',
+    thinkingLabel: 'विचार करत आहे…',
+    composerLabel: 'Smaran ला संदेश पाठवा',
   },
 
   'pa-IN': {
@@ -1784,6 +1847,13 @@ export const TRANSLATIONS = {
     coworkYou: 'ਤੁਸੀਂ',
     coworkCoach: 'Cowork',
     coworkUnavailable: 'Cowork ਹੁਣ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।',
+    newChat: 'ਨਵੀਂ ਚੈਟ',
+    sidebarAria: 'ਚੈਟਾਂ ਅਤੇ ਕੰਮ',
+    toggleSidebar: 'ਸਾਈਡਬਾਰ ਟੌਗਲ ਕਰੋ',
+    closeSidebar: 'ਸਾਈਡਬਾਰ ਬੰਦ ਕਰੋ',
+    recentEmpty: 'ਹਾਲੇ ਕੋਈ ਕੰਮ ਨਹੀਂ — ਹੇਠਾਂ ਸ਼ੁਰੂ ਕਰੋ।',
+    thinkingLabel: 'ਸੋਚ ਰਿਹਾ ਹਾਂ…',
+    composerLabel: 'Smaran ਨੂੰ ਸੁਨੇਹਾ ਭੇਜੋ',
   },
 
   'od-IN': {
@@ -1961,6 +2031,13 @@ export const TRANSLATIONS = {
     coworkYou: 'ଆପଣ',
     coworkCoach: 'Cowork',
     coworkUnavailable: 'Cowork ବର୍ତ୍ତମାନ ଉପଲବ୍ଧ ନାହିଁ।',
+    newChat: 'ନୂଆ ଚାଟ୍',
+    sidebarAria: 'ଚାଟ୍ ଓ କାମ',
+    toggleSidebar: 'ସାଇଡବାର୍ ଟୋଗଲ୍ କରନ୍ତୁ',
+    closeSidebar: 'ସାଇଡବାର୍ ବନ୍ଦ କରନ୍ତୁ',
+    recentEmpty: 'ଏପର୍ଯ୍ୟନ୍ତ କୌଣସି କାମ ନାହିଁ — ତଳେ ଆରମ୍ଭ କରନ୍ତୁ।',
+    thinkingLabel: 'ଭାବୁଛି…',
+    composerLabel: 'Smaran କୁ ସନ୍ଦେଶ ପଠାନ୍ତୁ',
   },
 };
 
