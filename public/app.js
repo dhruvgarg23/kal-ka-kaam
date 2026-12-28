@@ -94,6 +94,11 @@ const state = {
   originalDetail: null,
   translating: false,
   translateSeq: 0,
+  dubTargetByTask: {},
+  dubErrorByTask: {},
+  dubPollTimers: new Map(),
+  coworkErrorByTask: {},
+  coworkDraftByTask: {},
   busy: false,
   mode: 'text',
   submitMode: 'text',
@@ -1248,6 +1253,7 @@ function closeStream() {
     clearTimeout(state.pollTimer);
     state.pollTimer = null;
   }
+  stopDubPolling();
 }
 
 function failureMessage(payload) {
@@ -1507,6 +1513,253 @@ function applyUpdatedDetail(updated) {
   void refreshRecent();
 }
 
+function stopDubPolling() {
+  for (const timer of state.dubPollTimers.values()) clearTimeout(timer);
+  state.dubPollTimers.clear();
+}
+
+function dubRecordId(dub) {
+  return (dub && (dub.id || dub.dubId)) || '';
+}
+
+function applyDubToDetail(detail, dub) {
+  if (!detail || !detail.task) return detail;
+  const id = dubRecordId(dub);
+  if (!id) return detail;
+  const list = Array.isArray(detail.dubs) ? detail.dubs : [];
+  const index = list.findIndex((item) => dubRecordId(item) === id);
+  const dubs =
+    index >= 0 ? list.map((item, i) => (i === index ? { ...item, ...dub, id } : item)) : [...list, { ...dub, id }];
+  return { ...detail, dubs };
+}
+
+function updateDubInDetails(dub) {
+  if (!dubRecordId(dub)) return;
+  const record = { ...dub, id: dubRecordId(dub) };
+  state.detail = applyDubToDetail(state.detail, record);
+  state.originalDetail = applyDubToDetail(state.originalDetail, record);
+}
+
+function ensureDubPolling(taskId, dubId) {
+  if (!dubId || state.dubPollTimers.has(dubId)) return;
+  const poll = async () => {
+    state.dubPollTimers.delete(dubId);
+    if (state.currentTaskId !== taskId) return;
+    let nextDelay = 3000;
+    try {
+      const res = await api(`/api/dubs/${encodeURIComponent(dubId)}`);
+      if (state.currentTaskId !== taskId) return;
+      if (res && res.dubId) {
+        const dub = { ...res, id: res.dubId };
+        updateDubInDetails(dub);
+        if (dub.status === 'processing') {
+          state.dubPollTimers.set(dubId, setTimeout(poll, 3000));
+        }
+        if (state.detail) renderTask(state.detail);
+        return;
+      }
+    } catch (err) {
+      if (state.currentTaskId !== taskId) return;
+      if (err && err.status === 404) return;
+      nextDelay = 5000;
+    }
+    if (state.currentTaskId === taskId) {
+      state.dubPollTimers.set(dubId, setTimeout(poll, nextDelay));
+    }
+  };
+  state.dubPollTimers.set(dubId, setTimeout(poll, 2500));
+}
+
+function ensureProcessingDubPolls() {
+  const taskId = state.currentTaskId;
+  const detail = state.detail;
+  if (!taskId || !detail?.task) return;
+  const dubs = Array.isArray(detail.dubs) ? detail.dubs : [];
+  for (const dub of dubs) {
+    const id = dubRecordId(dub);
+    if (id && dub.status === 'processing') ensureDubPolling(taskId, id);
+  }
+}
+
+function dubTargetFor(task, latest, dubs) {
+  const source = normalizeLang(latest?.language || 'en-IN');
+  const saved = state.dubTargetByTask[task.id];
+  if (saved && normalizeLang(saved) !== source) return normalizeLang(saved);
+  const forNudge = dubs.filter((d) => d && d.nudgeId === latest.id);
+  const latestDub = forNudge[forNudge.length - 1];
+  if (latestDub && latestDub.targetLanguage && normalizeLang(latestDub.targetLanguage) !== source) {
+    return normalizeLang(latestDub.targetLanguage);
+  }
+  return source === 'en-IN' ? 'hi-IN' : 'en-IN';
+}
+
+function buildTriageStrip(triage) {
+  if (!triage || typeof triage !== 'object') return null;
+  const priority = ['now', 'today', 'this_week', 'later'].includes(triage.priority) ? triage.priority : 'today';
+  const priorityKey = {
+    now: 'triagePriorityNow',
+    today: 'triagePriorityToday',
+    this_week: 'triagePriorityThisWeek',
+    later: 'triagePriorityLater',
+  }[priority];
+  const chips = [
+    h('span', { class: `triage-chip is-${priority.replace('_', '-')}`, text: tr(priorityKey) }),
+  ];
+  if (triage.quickWin === true) {
+    chips.push(h('span', { class: 'triage-chip is-quick', text: tr('triageQuickWin') }));
+  }
+  const risk = Number(triage.putoffRisk);
+  if (Number.isFinite(risk)) {
+    const riskKey = risk >= 0.67 ? 'triageRiskHigh' : risk >= 0.34 ? 'triageRiskMedium' : 'triageRiskLow';
+    const riskClass = risk >= 0.67 ? 'is-high' : risk >= 0.34 ? 'is-medium' : 'is-low';
+    chips.push(h('span', { class: `triage-chip ${riskClass}`, text: tr(riskKey) }));
+  }
+  return h(
+    'div',
+    { class: 'triage-strip', role: 'note', 'aria-label': tr('triageTitle') },
+    h('span', { class: 'triage-title', text: tr('triageTitle') }),
+    h('div', { class: 'triage-chips' }, ...chips),
+  );
+}
+
+function buildDubPanel(detail, task, latest) {
+  const dubs = Array.isArray(detail?.dubs) ? detail.dubs : [];
+  const source = normalizeLang(latest.language);
+  const target = dubTargetFor(task, latest, dubs);
+  const configured = Boolean(state.config?.products);
+  const dubbingOn = configured ? Boolean(state.config.products.dubbing) : true;
+  const languageOptions = SUPPORTED_LANGS.filter((lang) => normalizeLang(lang.code) !== source);
+  const related = dubs
+    .filter((d) => d && d.nudgeId === latest.id && d.targetLanguage === target)
+    .slice(-1)[0];
+  const relatedId = related ? dubRecordId(related) : '';
+  const errorText = state.dubErrorByTask[task.id] || '';
+
+  const nodes = [
+    h(
+      'div',
+      { class: 'dub-head' },
+      h('span', { class: 'dub-title', text: tr('dubTitle') }),
+      h('span', { class: 'dub-hint', text: tr('dubHint') }),
+    ),
+  ];
+
+  if (!dubbingOn) {
+    nodes.push(h('p', { class: 'dub-unavailable', text: tr('dubUnavailable') }));
+    return h('div', { class: 'dub-panel' }, ...nodes);
+  }
+
+  const select = h(
+    'select',
+    {
+      class: 'dub-select',
+      id: `dub-lang-${task.id}`,
+      'aria-label': tr('dubLanguageLabel'),
+    },
+    ...languageOptions.map((lang) => h('option', { value: lang.code, text: lang.native, title: lang.english })),
+  );
+  select.value = target;
+  select.addEventListener('change', () => {
+    state.dubTargetByTask[task.id] = select.value;
+    delete state.dubErrorByTask[task.id];
+    if (state.detail) renderTask(state.detail);
+  });
+
+  const dubBtn = h('button', {
+    type: 'button',
+    class: 'ghost dub-btn',
+    text: tr('btnDub'),
+  });
+  dubBtn.addEventListener('click', async () => {
+    if (dubBtn.disabled) return;
+    const chosen = select.value;
+    if (!chosen || normalizeLang(chosen) === source) {
+      state.dubErrorByTask[task.id] = tr('dubSameLanguage');
+      if (state.detail) renderTask(state.detail);
+      return;
+    }
+    dubBtn.disabled = true;
+    dubBtn.textContent = tr('btnDubbing');
+    delete state.dubErrorByTask[task.id];
+    try {
+      const res = await api(`/api/tasks/${encodeURIComponent(task.id)}/dubs`, {
+        method: 'POST',
+        body: JSON.stringify({ targetLanguage: chosen, sourceLanguage: latest.language }),
+      });
+      if (state.currentTaskId !== task.id) return;
+      if (res && res.dubId) updateDubInDetails({ ...res, id: res.dubId });
+      if (state.detail) renderTask(state.detail);
+    } catch (err) {
+      if (state.currentTaskId !== task.id) return;
+      dubBtn.disabled = false;
+      dubBtn.textContent = tr('btnDub');
+      const message =
+        err && err.status === 503
+          ? tr('dubUnavailable')
+          : err && err.status === 400
+            ? `${err.message || tr('dubSameLanguage')}`
+            : friendlyError(err);
+      state.dubErrorByTask[task.id] = message;
+      if (state.detail) renderTask(state.detail);
+    }
+  });
+
+  nodes.push(
+    h(
+      'div',
+      { class: 'dub-controls' },
+      h('label', { class: 'dub-lang-label', for: `dub-lang-${task.id}`, text: tr('dubLanguageLabel') }),
+      select,
+      dubBtn,
+    ),
+  );
+
+  if (related) {
+    if (related.status === 'processing') {
+      const progress = Math.max(0, Math.min(100, Math.round(Number(related.progress) || 0)));
+      nodes.push(
+        h(
+          'div',
+          { class: 'dub-status', role: 'status', 'aria-live': 'polite' },
+          h('span', { class: 'dub-status-text', text: tr('dubProcessing') }),
+          progress > 0 ? h('span', { class: 'dub-progress', text: `${progress}%` }) : null,
+          h(
+            'span',
+            { class: 'dub-bar', 'aria-hidden': 'true' },
+            h('span', { class: 'dub-bar-fill', style: `width:${Math.max(6, progress)}%` }),
+          ),
+        ),
+      );
+    } else if (related.status === 'completed' && relatedId) {
+      const audioUrl = `/api/dubs/${encodeURIComponent(relatedId)}/audio`;
+      nodes.push(
+        h(
+          'div',
+          { class: 'dub-result' },
+          h('audio', { class: 'nudge-audio dub-audio', controls: true, preload: 'metadata', src: audioUrl }),
+          h(
+            'a',
+            {
+              class: 'ghost action-link',
+              href: audioUrl,
+              download: `smaran-dub-${related.targetLanguage || target}.wav`,
+            },
+            tr('dubDownload'),
+          ),
+        ),
+      );
+    } else if (related.status === 'failed') {
+      nodes.push(h('p', { class: 'dub-failed', role: 'alert', text: tr('dubFailed') }));
+    }
+  }
+
+  if (errorText) {
+    nodes.push(h('p', { class: 'inline-error', role: 'alert', text: errorText }));
+  }
+
+  return h('div', { class: 'dub-panel' }, ...nodes);
+}
+
 function buildNudgePanel(detail, task) {
   const nudges = Array.isArray(detail?.nudges) ? detail.nudges : [];
   const nudgeLang = nudgeLanguageFor(task);
@@ -1539,6 +1792,7 @@ function buildNudgePanel(detail, task) {
             method: 'POST',
             body: JSON.stringify({ language: nudgeLang }),
           });
+          if (state.currentTaskId !== task.id) return;
           const nudge = {
             id: res.nudgeId,
             taskId: res.taskId,
@@ -1574,6 +1828,101 @@ function buildNudgePanel(detail, task) {
       h('span', { class: 'nudge-hint', text: tr('nudgeHint') }),
     ),
     h('div', { class: 'nudge-control' }, ...controls),
+    latest ? buildDubPanel(detail, task, latest) : null,
+  );
+}
+
+function buildCoworkPanel(detail, task) {
+  if (!['ready', 'needs_clarification', 'snoozed', 'done'].includes(task.status)) return null;
+  if (state.config?.products?.cowork !== true) return null;
+  const taskId = task.id;
+  const messages = Array.isArray(detail?.coworkMessages)
+    ? detail.coworkMessages.filter((m) => m && typeof m.content === 'string' && m.content.trim())
+    : [];
+  const errorText = state.coworkErrorByTask[taskId] || '';
+  const draft = state.coworkDraftByTask[taskId] || '';
+
+  const input = h('textarea', {
+    class: 'cowork-input',
+    id: `cowork-input-${taskId}`,
+    rows: '2',
+    maxlength: '1000',
+    placeholder: tr('coworkPlaceholder'),
+    'aria-label': tr('coworkPlaceholder'),
+  });
+  input.value = draft;
+  input.addEventListener('input', () => {
+    state.coworkDraftByTask[taskId] = input.value;
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
+  const sendBtn = h('button', {
+    type: 'submit',
+    class: 'ghost cowork-send',
+    text: tr('btnCoworkSend'),
+  });
+
+  const form = h('form', { class: 'cowork-form' }, input, sendBtn);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (sendBtn.disabled) return;
+    const message = input.value.trim();
+    if (!message) {
+      input.focus();
+      return;
+    }
+    state.coworkDraftByTask[taskId] = input.value;
+    delete state.coworkErrorByTask[taskId];
+    sendBtn.disabled = true;
+    input.disabled = true;
+    sendBtn.textContent = tr('coworkSending');
+    try {
+      const res = await api(`/api/tasks/${encodeURIComponent(taskId)}/cowork`, {
+        method: 'POST',
+        body: JSON.stringify({ message }),
+      });
+      if (state.currentTaskId !== taskId) return;
+      delete state.coworkDraftByTask[taskId];
+      const nextMessages = Array.isArray(res?.messages) ? res.messages : [];
+      const apply = (d) => (d && d.task ? { ...d, coworkMessages: nextMessages } : d);
+      state.detail = apply(state.detail);
+      state.originalDetail = apply(state.originalDetail);
+      if (state.detail) renderTask(state.detail);
+    } catch (err) {
+      if (state.currentTaskId !== taskId) return;
+      state.coworkErrorByTask[taskId] =
+        err && err.status === 503 ? tr('coworkUnavailable') : friendlyError(err);
+      if (state.detail) renderTask(state.detail);
+    }
+  });
+
+  const bubbles = messages.map((m) => {
+    const isUser = m.role === 'user';
+    return h(
+      'div',
+      { class: isUser ? 'cowork-msg is-user' : 'cowork-msg is-coach' },
+      h('span', { class: 'cowork-role', text: isUser ? tr('coworkYou') : tr('coworkCoach') }),
+      h('div', { class: 'cowork-text', text: m.content }),
+    );
+  });
+
+  return h(
+    'section',
+    { class: 'cowork-panel', 'aria-label': tr('coworkTitle') },
+    h(
+      'div',
+      { class: 'cowork-head' },
+      h('span', { class: 'cowork-title', text: tr('coworkTitle') }),
+      h('span', { class: 'cowork-hint', text: tr('coworkHint') }),
+    ),
+    bubbles.length > 0 ? h('div', { class: 'cowork-messages' }, ...bubbles) : null,
+    errorText ? h('p', { class: 'inline-error', role: 'alert', text: errorText }) : null,
+    form,
   );
 }
 
@@ -1841,15 +2190,31 @@ function buildCrewSlip(detail) {
   if (kind === 'image' || kind === 'pdf') {
     crew.push({ name: 'Sarvam Vision', role: tr('crewVisionRole') });
   } else if (kind === 'voice') {
-    crew.push({ name: 'Saaras v4', role: tr('crewSaarasRole') });
+    const usedDictate = events.some(
+      (event) => event?.type === 'transcription' && event?.payload?.provider === 'dictate',
+    );
+    crew.push(
+      usedDictate
+        ? { name: 'Sarvam Dictate', role: tr('crewDictateRole') }
+        : { name: 'Saaras v4', role: tr('crewSaarasRole') },
+    );
   }
   crew.push({
     name: task.degraded ? tr('crewFallbackName') : 'Sarvam 105B',
     role: task.degraded ? tr('crewFallbackRole') : tr('crewSarvamRole'),
   });
+  if (task.triage && typeof task.triage === 'object') {
+    crew.push({ name: 'Sarvam Prism', role: tr('crewPrismRole') });
+  }
   if (state.originalDetail && state.detail && state.detail !== state.originalDetail) {
     const meta = SUPPORTED_LANGS.find((l) => l.code === normalizeLang(state.lang));
     crew.push({ name: 'Mayura', role: `${tr('crewMayuraRole')} ${meta ? meta.native : state.lang}` });
+  }
+  if (Array.isArray(detail?.dubs) && detail.dubs.length > 0) {
+    crew.push({ name: 'Content Studio', role: tr('crewDubbingRole') });
+  }
+  if (Array.isArray(detail?.coworkMessages) && detail.coworkMessages.length > 0) {
+    crew.push({ name: 'Cowork', role: tr('crewCoworkRole') });
   }
   crew.push({ name: tr('crewPlainCode'), role: tr('crewCodeRole'), time: totalSec });
 
@@ -1940,6 +2305,9 @@ function buildTaskCard(detail) {
   if (task.whyItMatters) {
     bodyNodes.push(h('p', { class: 'why', text: task.whyItMatters }));
   }
+
+  const triageStrip = buildTriageStrip(task.triage);
+  if (triageStrip) bodyNodes.push(triageStrip);
 
   if (isSnoozed) {
     const when = formatShortDateTime(task.snoozedUntil);
@@ -2068,6 +2436,8 @@ function buildTaskCard(detail) {
 
   if (['ready', 'needs_clarification', 'snoozed', 'done'].includes(task.status)) {
     bodyNodes.push(buildNudgePanel(detail, task));
+    const coworkPanel = buildCoworkPanel(detail, task);
+    if (coworkPanel) bodyNodes.push(coworkPanel);
   }
 
   const reminders = Array.isArray(detail?.reminders) ? detail.reminders : [];
@@ -2217,6 +2587,7 @@ function renderTask(detail) {
     if (slip) slip.open = true;
   }
   panel.hidden = false;
+  ensureProcessingDubPolls();
 }
 
 function isTerminalStatus(status) {

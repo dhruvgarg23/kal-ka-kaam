@@ -96,6 +96,12 @@ export function registerMetaRoutes(app: FastifyInstance, deps: RouteDeps): void 
     maxTextChars: MAX_TEXT_CHARS,
     hasSarvamKey: deps.sarvam.configured,
     timezone: DEFAULT_TIMEZONE,
+    products: {
+      dictate: Boolean(deps.dictate?.configured),
+      prism: Boolean(deps.prism?.configured),
+      dubbing: Boolean(deps.dubbing?.configured && deps.tts?.configured),
+      cowork: Boolean(deps.cowork?.configured),
+    },
     creditsExhausted: deps.creditsGuard.exhausted,
     limits: {
       requestsPerMinute: deps.rateLimiter.sessionLimit,

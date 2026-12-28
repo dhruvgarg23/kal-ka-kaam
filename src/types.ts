@@ -15,6 +15,59 @@ export type JobKind = 'plan';
 export type InputKind = 'text' | 'voice' | 'image' | 'pdf';
 export type ReminderStatus = 'scheduled' | 'sent' | 'cancelled' | 'failed';
 
+export type TriagePriority = 'now' | 'today' | 'this_week' | 'later';
+
+/** Calibrated urgency / quick-win / follow-through-risk read from Sarvam Prism. */
+export interface TaskTriage {
+  priority: TriagePriority;
+  priorityConfidence: number;
+  quickWin: boolean;
+  quickWinProbability: number;
+  putoffRisk: number;
+  putoffScore: number;
+  putoffLabel: string;
+  model: string;
+}
+
+export type DubStatus = 'processing' | 'completed' | 'failed';
+
+export interface DubRecord {
+  id: string;
+  taskId: string;
+  workspaceId: string;
+  nudgeId: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  status: DubStatus;
+  stepLabel: string | null;
+  progress: number;
+  jobId: string | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
+export interface CoworkSessionRecord {
+  id: string;
+  taskId: string;
+  workspaceId: string;
+  conversationId: string;
+  agentId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CoworkMessageRecord {
+  id: string;
+  sessionId: string;
+  taskId: string;
+  workspaceId: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+}
+
 export interface Workspace {
   id: string;
   email: string | null;
@@ -94,6 +147,7 @@ export interface TaskRecord {
   status: TaskStatus;
   degraded: boolean;
   plan: Plan | null;
+  triage: TaskTriage | null;
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
@@ -167,5 +221,7 @@ export interface TaskDetail {
   events: EventRecord[];
   reminders: ReminderRecord[];
   nudges: NudgeRecord[];
+  dubs: DubRecord[];
+  coworkMessages: CoworkMessageRecord[];
   input: PublicInput | null;
 }

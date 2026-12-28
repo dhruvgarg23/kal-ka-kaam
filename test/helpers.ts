@@ -1,7 +1,21 @@
 import type { ChatClient, ChatOptions, ChatResult } from '../src/sarvam/client.ts';
 import type { SpeechClient, SpeechResult, TranscribeOptions } from '../src/sarvam/speech.ts';
 import type { ExtractOptions, VisionClient } from '../src/sarvam/vision.ts';
-import type { ExtractionResult } from '../src/types.ts';
+import type {
+  DictateClient,
+  DictateOptions,
+  DictateResult,
+} from '../src/sarvam/dictate.ts';
+import type { PrismClient, PrismTriageInput } from '../src/sarvam/prism.ts';
+import type {
+  DubbingClient,
+  DubbingCreateInput,
+  DubbingCreatedJob,
+  DubbingExportEntry,
+  DubbingLiveStatus,
+} from '../src/sarvam/dubbing.ts';
+import type { CoworkClient } from '../src/sarvam/cowork.ts';
+import type { ExtractionResult, TaskTriage } from '../src/types.ts';
 import type { Plan } from '../src/agent/schema.ts';
 
 export function basePlan(overrides: Partial<Plan> = {}): Plan {
@@ -123,6 +137,222 @@ export function fakeVision(
       return behavior.result ?? sampleExtraction;
     },
   };
+}
+
+export interface FakeDictate extends DictateClient {
+  calls: DictateOptions[];
+}
+
+export function fakeDictate(
+  behavior: { result?: DictateResult; error?: Error; configured?: boolean } = {},
+): FakeDictate {
+  const calls: DictateOptions[] = [];
+  return {
+    configured: behavior.configured ?? true,
+    calls,
+    async dictate(options: DictateOptions): Promise<DictateResult> {
+      calls.push(options);
+      if (behavior.error) throw behavior.error;
+      return (
+        behavior.result ?? {
+          text: 'LIC premium agle hafte tak renew karna hai.',
+          transcript: 'LIC premium agle hafte tak renew karna hai',
+          languageCode: 'hi-IN',
+          degraded: false,
+          requestId: 'req-dictate-1',
+        }
+      );
+    },
+  };
+}
+
+export const sampleTriage: TaskTriage = {
+  priority: 'today',
+  priorityConfidence: 0.82,
+  quickWin: true,
+  quickWinProbability: 0.91,
+  putoffRisk: 0.75,
+  putoffScore: 3,
+  putoffLabel: 'likely',
+  model: 'sarvam-prism',
+};
+
+export interface FakePrism extends PrismClient {
+  calls: PrismTriageInput[];
+}
+
+export function fakePrism(
+  behavior: { result?: TaskTriage; error?: Error; configured?: boolean } = {},
+): FakePrism {
+  const calls: PrismTriageInput[] = [];
+  return {
+    configured: behavior.configured ?? true,
+    calls,
+    async triage(input: PrismTriageInput): Promise<TaskTriage> {
+      calls.push(input);
+      if (behavior.error) throw behavior.error;
+      return behavior.result ?? sampleTriage;
+    },
+  };
+}
+
+export interface FakeDubbing extends DubbingClient {
+  creates: DubbingCreateInput[];
+  uploads: Array<{ uploadUrl: string; bytes: Uint8Array; mimeType: string }>;
+  starts: string[];
+  liveCalls: string[];
+  exportCalls: Array<{ jobId: string; limit: number | undefined }>;
+  downloads: string[];
+  createResult: DubbingCreatedJob;
+  live: DubbingLiveStatus;
+  exportEntries: DubbingExportEntry[];
+  downloadBytes: Uint8Array;
+  downloadMime: string;
+  errors: {
+    create?: Error;
+    upload?: Error;
+    start?: Error;
+    live?: Error;
+    exports?: Error;
+    download?: Error;
+  };
+}
+
+export function fakeDubbing(
+  options: {
+    configured?: boolean;
+    createResult?: Partial<DubbingCreatedJob>;
+    live?: Partial<DubbingLiveStatus>;
+    exportEntries?: DubbingExportEntry[];
+    download?: { bytes?: Uint8Array; mimeType?: string };
+    errors?: FakeDubbing['errors'];
+  } = {},
+): FakeDubbing {
+  const creates: DubbingCreateInput[] = [];
+  const uploads: FakeDubbing['uploads'] = [];
+  const starts: string[] = [];
+  const liveCalls: string[] = [];
+  const exportCalls: FakeDubbing['exportCalls'] = [];
+  const downloads: string[] = [];
+  const fake: FakeDubbing = {
+    configured: options.configured ?? true,
+    creates,
+    uploads,
+    starts,
+    liveCalls,
+    exportCalls,
+    downloads,
+    createResult: {
+      jobId: 'job-1',
+      uploadUrl: 'https://storage.example/upload-1',
+      processingStarted: false,
+      ...options.createResult,
+    },
+    live: {
+      jobId: 'job-1',
+      status: 'processing',
+      progress: 0,
+      currentStepLabel: null,
+      errorMessage: null,
+      ...options.live,
+    },
+    exportEntries: options.exportEntries ?? [],
+    downloadBytes: options.download?.bytes ?? new TextEncoder().encode('dubbed-audio'),
+    downloadMime: options.download?.mimeType ?? 'audio/wav',
+    errors: { ...options.errors },
+    async createJob(input: DubbingCreateInput): Promise<DubbingCreatedJob> {
+      creates.push(input);
+      if (fake.errors.create) throw fake.errors.create;
+      return { ...fake.createResult };
+    },
+    async uploadMedia(uploadUrl: string, bytes: Uint8Array, mimeType: string): Promise<void> {
+      uploads.push({ uploadUrl, bytes, mimeType });
+      if (fake.errors.upload) throw fake.errors.upload;
+    },
+    async startJob(jobId: string): Promise<void> {
+      starts.push(jobId);
+      if (fake.errors.start) throw fake.errors.start;
+    },
+    async getLiveStatus(jobId: string): Promise<DubbingLiveStatus> {
+      liveCalls.push(jobId);
+      if (fake.errors.live) throw fake.errors.live;
+      return { ...fake.live, jobId };
+    },
+    async getExportStatus(jobId: string, limit?: number): Promise<DubbingExportEntry[]> {
+      exportCalls.push({ jobId, limit });
+      if (fake.errors.exports) throw fake.errors.exports;
+      return fake.exportEntries.map((entry) => ({ ...entry }));
+    },
+    async downloadExport(url: string): Promise<{ bytes: Uint8Array; mimeType: string }> {
+      downloads.push(url);
+      if (fake.errors.download) throw fake.errors.download;
+      const bytes = new Uint8Array(fake.downloadBytes);
+      return { bytes, mimeType: fake.downloadMime };
+    },
+  };
+  return fake;
+}
+
+export interface FakeCowork extends CoworkClient {
+  ensureCalls: number;
+  conversations: string[];
+  sent: Array<{ conversationId: string; agentId: string; text: string }>;
+  waits: Array<{ conversationId: string; responseId: string }>;
+  agentId: string;
+  conversationId: string;
+  responseId: string;
+  reply: string;
+  errors: {
+    ensure?: Error;
+    createConversation?: Error;
+    sendMessage?: Error;
+    waitForReply?: Error;
+  };
+}
+
+export function fakeCowork(
+  options: {
+    configured?: boolean;
+    agentId?: string;
+    conversationId?: string;
+    responseId?: string;
+    reply?: string;
+    errors?: FakeCowork['errors'];
+  } = {},
+): FakeCowork {
+  const fake: FakeCowork = {
+    configured: options.configured ?? true,
+    ensureCalls: 0,
+    conversations: [],
+    sent: [],
+    waits: [],
+    agentId: options.agentId ?? 'agent-1',
+    conversationId: options.conversationId ?? 'conv-1',
+    responseId: options.responseId ?? 'resp-1',
+    reply: options.reply ?? 'Pay it on the portal now — it takes two minutes.',
+    errors: { ...options.errors },
+    async ensureAgent(): Promise<string> {
+      fake.ensureCalls += 1;
+      if (fake.errors.ensure) throw fake.errors.ensure;
+      return fake.agentId;
+    },
+    async createConversation(agentId: string): Promise<string> {
+      fake.conversations.push(agentId);
+      if (fake.errors.createConversation) throw fake.errors.createConversation;
+      return fake.conversationId;
+    },
+    async sendMessage(conversationId: string, agentId: string, text: string): Promise<string> {
+      fake.sent.push({ conversationId, agentId, text });
+      if (fake.errors.sendMessage) throw fake.errors.sendMessage;
+      return fake.responseId;
+    },
+    async waitForReply(conversationId: string, responseId: string): Promise<string> {
+      fake.waits.push({ conversationId, responseId });
+      if (fake.errors.waitForReply) throw fake.errors.waitForReply;
+      return fake.reply;
+    },
+  };
+  return fake;
 }
 
 export interface MultipartPart {

@@ -2287,6 +2287,337 @@ kbd {
   max-width: 220px;
 }
 
+/* Sarvam Prism triage strip */
+.triage-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 13px;
+  border: 1px solid var(--accent-border);
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+
+.triage-title {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.triage-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.triage-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.triage-chip.is-now {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.triage-chip.is-today {
+  background: var(--card);
+  border-color: var(--accent-border);
+  color: var(--accent-hover);
+}
+
+.triage-chip.is-this-week {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+  color: #7c4a03;
+}
+
+.triage-chip.is-later,
+.triage-chip.is-low {
+  background: var(--card);
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+.triage-chip.is-quick {
+  background: var(--ok-soft);
+  border-color: var(--ok-border);
+  color: var(--ok);
+}
+
+.triage-chip.is-medium {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+  color: #7c4a03;
+}
+
+.triage-chip.is-high {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+/* Content Studio dubbing inside the nudge panel */
+.dub-panel {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 11px;
+  border-top: 1px dashed var(--line-strong);
+}
+
+.dub-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.dub-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.dub-hint {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.dub-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dub-lang-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.dub-select {
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  padding: 7px 10px;
+  min-height: 34px;
+  max-width: 100%;
+}
+
+.dub-select:focus-visible,
+.cowork-input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--shadow-focus);
+}
+
+.dub-btn {
+  min-height: 34px;
+  padding: 7px 12px;
+}
+
+.dub-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+
+.dub-progress {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dub-bar {
+  flex: 1 1 120px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.dub-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 240ms var(--ease);
+}
+
+.dub-result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dub-failed,
+.dub-unavailable {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.inline-error {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--danger);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* Cowork follow-through chat */
+.cowork-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 15px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-elevated);
+}
+
+.cowork-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cowork-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.cowork-hint {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.cowork-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.cowork-msg {
+  max-width: 88%;
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+
+.cowork-msg.is-user {
+  align-self: flex-end;
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.cowork-msg.is-coach {
+  align-self: flex-start;
+  background: var(--card);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.cowork-role {
+  display: block;
+  margin-bottom: 2px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.cowork-msg.is-user .cowork-role {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.cowork-text {
+  font-size: 13.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cowork-form {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cowork-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  resize: vertical;
+  min-height: 44px;
+  max-height: 160px;
+  padding: 9px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.cowork-input::placeholder {
+  color: var(--muted);
+  opacity: 0.85;
+}
+
+.cowork-send {
+  flex: none;
+  min-height: 40px;
+  padding: 9px 14px;
+}
+
 .reminder-line {
   margin: 0;
   font-family: var(--mono);
@@ -2598,6 +2929,23 @@ kbd {
   .nudge-audio {
     max-width: 100%;
     width: 100%;
+  }
+
+  .dub-select {
+    flex: 1 1 140px;
+    width: 100%;
+  }
+
+  .dub-controls .dub-btn {
+    flex: 1 1 auto;
+  }
+
+  .cowork-msg {
+    max-width: 94%;
+  }
+
+  .cowork-form .cowork-send {
+    flex: 1 1 auto;
   }
 
   .credits-banner {

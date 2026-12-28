@@ -66,6 +66,7 @@ function sampleDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
     status: 'ready' as const,
     degraded: false,
     plan: null,
+    triage: null,
     createdAt: '2026-12-27T10:00:00.000Z',
     updatedAt: '2026-12-27T10:00:00.000Z',
     completedAt: null,
@@ -89,6 +90,8 @@ function sampleDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
     events: [],
     reminders: [],
     nudges: [],
+    dubs: [],
+    coworkMessages: [],
     input: null,
     ...overrides,
   };

@@ -28,6 +28,8 @@ export const DEFAULT_CHAT_MODEL = 'sarvam-105b';
 export const DEFAULT_STT_MODEL = 'saaras:v4';
 export const DEFAULT_VISION_MODEL = 'sarvam-vision-v1';
 export const DEFAULT_TRANSLATE_MODEL = 'mayura:v1';
+export const DEFAULT_PRISM_MODEL = 'sarvam-prism';
+export const DEFAULT_COWORK_BASE_URL = 'https://chat.sarvamclaw.sarvam.ai';
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 export function loadDotEnv(path = join(ROOT, '.env')): void {
@@ -67,6 +69,11 @@ export interface AppConfig {
   ttsModel: string;
   ttsSpeaker: string;
   ttsVoices: Record<string, string>;
+  dictateModel: string;
+  prismModel: string;
+  dubbingBaseUrl: string;
+  coworkBaseUrl: string;
+  coworkAgentId: string;
   reasoningEffort: ReasoningEffort;
   temperature: number;
   dbPath: string;
@@ -102,11 +109,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const nodeEnv = env.NODE_ENV ?? 'development';
   const port = Number.parseInt(env.PORT ?? '3000', 10);
   const temperature = Number.parseFloat(env.SARVAM_TEMPERATURE ?? '0.2');
+  const sarvamBaseUrl = (env.SARVAM_BASE_URL ?? 'https://api.sarvam.ai').replace(/\/+$/, '');
+  const dubbingBaseUrl = (env.SARVAM_DUBBING_BASE_URL?.trim() || `${sarvamBaseUrl}/dubbing`).replace(
+    /\/+$/,
+    '',
+  );
+  const coworkBaseUrl = (env.SARVAM_COWORK_BASE_URL?.trim() || DEFAULT_COWORK_BASE_URL).replace(
+    /\/+$/,
+    '',
+  );
   return {
     port: Number.isFinite(port) ? port : 3000,
     host: env.HOST ?? '127.0.0.1',
     sarvamApiKey: (env.SARVAM_API_KEY ?? env.SARVAM_API_SUBSCRIPTION_KEY ?? '').trim(),
-    sarvamBaseUrl: (env.SARVAM_BASE_URL ?? 'https://api.sarvam.ai').replace(/\/+$/, ''),
+    sarvamBaseUrl,
     chatModel: env.SARVAM_CHAT_MODEL ?? DEFAULT_CHAT_MODEL,
     sttModel: env.SARVAM_STT_MODEL?.trim() || DEFAULT_STT_MODEL,
     visionModel: env.SARVAM_VISION_MODEL?.trim() || DEFAULT_VISION_MODEL,
@@ -114,6 +130,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ttsModel: env.SARVAM_TTS_MODEL?.trim() || '',
     ttsSpeaker: env.SARVAM_TTS_SPEAKER?.trim() || '',
     ttsVoices: parseVoiceMap(env.SARVAM_TTS_VOICES),
+    dictateModel: env.SARVAM_DICTATE_MODEL?.trim() || '',
+    prismModel: env.SARVAM_PRISM_MODEL?.trim() || DEFAULT_PRISM_MODEL,
+    dubbingBaseUrl,
+    coworkBaseUrl,
+    coworkAgentId: env.SARVAM_COWORK_AGENT_ID?.trim() || '',
     reasoningEffort: parseReasoning(env.SARVAM_REASONING_EFFORT),
     temperature: Number.isFinite(temperature) ? temperature : 0.2,
     dbPath: env.DATABASE_PATH ?? join(ROOT, 'data', 'kk.db'),

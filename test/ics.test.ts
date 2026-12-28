@@ -41,6 +41,7 @@ function task(overrides: Partial<TaskRecord> = {}): TaskRecord {
     status: 'ready',
     degraded: false,
     plan: null,
+    triage: null,
     createdAt: '2026-12-26T10:00:00.000Z',
     updatedAt: '2026-12-26T10:00:00.000Z',
     completedAt: null,

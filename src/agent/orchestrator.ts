@@ -16,6 +16,8 @@ import {
 } from './fallback.ts';
 import { SarvamError, extractJson, type ChatClient, type ChatMessage } from '../sarvam/client.ts';
 import type { SpeechClient } from '../sarvam/speech.ts';
+import type { DictateClient } from '../sarvam/dictate.ts';
+import type { PrismClient } from '../sarvam/prism.ts';
 import type { VisionClient } from '../sarvam/vision.ts';
 import type { TranslateClient } from '../sarvam/translate.ts';
 import { scheduleRemindersForTask } from '../reminders/schedule.ts';
@@ -33,6 +35,8 @@ export interface OrchestratorDeps {
   store: Store;
   sarvam: ChatClient;
   speech?: SpeechClient;
+  dictate?: DictateClient;
+  prism?: PrismClient;
   vision?: VisionClient;
   translate?: TranslateClient;
   uploadDir?: string;
@@ -131,32 +135,79 @@ export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Pro
       };
 
       if (isVoice) {
-        if (!deps.speech || !deps.speech.configured) {
+        const hasDictate = Boolean(deps.dictate?.configured);
+        const hasSpeech = Boolean(deps.speech?.configured);
+        if (!hasDictate && !hasSpeech) {
           degradedReason = 'no_api_key';
           ingestFailure = 'voice';
           if (inputId) store.updateInputIngest(inputId, { ingestError: 'no_api_key' });
         } else {
+          let transcript: string | null = null;
+          let detectedLanguage: string | null = null;
+          let provider: 'dictate' | 'saaras' | null = null;
+          let bytes: Uint8Array;
           try {
-            const bytes = await readMediaBytes();
-            const result = await deps.speech.transcribe({
-              bytes,
-              filename: input?.mediaKey ?? 'voice.bin',
-              mimeType: input?.mediaMime ?? 'application/octet-stream',
-            });
-            const language: LanguageCode = isLanguageCode(result.languageCode)
-              ? result.languageCode
-              : detectLanguage(result.transcript);
+            bytes = await readMediaBytes();
+          } catch {
+            bytes = new Uint8Array(0);
+          }
+          if (bytes.byteLength > 0 && deps.dictate?.configured) {
+            try {
+              const result = await deps.dictate.dictate({
+                bytes,
+                filename: input?.mediaKey ?? 'voice.bin',
+                mimeType: input?.mediaMime ?? 'application/octet-stream',
+              });
+              const finished = (result.text || result.transcript || '').trim();
+              if (finished) {
+                transcript = finished;
+                detectedLanguage = result.languageCode;
+                provider = 'dictate';
+              }
+            } catch (err) {
+              noteSarvamError(err);
+            }
+          }
+          if (!transcript && bytes.byteLength > 0 && deps.speech?.configured) {
+            try {
+              const result = await deps.speech.transcribe({
+                bytes,
+                filename: input?.mediaKey ?? 'voice.bin',
+                mimeType: input?.mediaMime ?? 'application/octet-stream',
+              });
+              const raw = (result.transcript || '').trim();
+              if (raw) {
+                transcript = raw;
+                detectedLanguage = result.languageCode;
+                provider = 'saaras';
+              }
+            } catch (err) {
+              noteSarvamError(err);
+            }
+          }
+          if (transcript && provider) {
+            const language: LanguageCode = isLanguageCode(detectedLanguage)
+              ? detectedLanguage
+              : detectLanguage(transcript);
             if (inputId) {
               store.updateInputIngest(inputId, {
-                transcript: result.transcript,
+                transcript,
                 language,
                 ingestError: null,
               });
             }
-            contentText = buildVoicePlanText(result.transcript, language);
+            if (provider === 'dictate') {
+              store.addEvent({
+                jobId: args.jobId,
+                taskId: args.taskId,
+                workspaceId: args.workspaceId,
+                type: 'transcription',
+                payload: { provider: 'dictate', language },
+              });
+            }
+            contentText = buildVoicePlanText(transcript, language);
             fallbackHints = { language: args.preferredLanguage ?? language };
-          } catch (err) {
-            noteSarvamError(err);
+          } else {
             degradedReason = 'transcribe_failed';
             ingestFailure = 'voice';
             if (inputId) store.updateInputIngest(inputId, { ingestError: 'transcribe_failed' });
@@ -315,6 +366,35 @@ export async function runPlanJob(deps: OrchestratorDeps, args: PlanJobArgs): Pro
         scheduleRemindersForTask(store, plannedTask);
       } catch {
         // Reminder scheduling must never fail planning.
+      }
+    }
+
+    if (deps.prism?.configured) {
+      try {
+        const triage = await deps.prism.triage({
+          title: finalPlan.title,
+          whyItMatters: finalPlan.why_it_matters,
+          category: finalPlan.category,
+          deadlineIso: finalPlan.deadline_iso || null,
+          amountRupees: finalPlan.amount_rupees > 0 ? finalPlan.amount_rupees : null,
+          vendor: finalPlan.vendor || null,
+          steps: finalPlan.steps.map((step) => step.title),
+        });
+        store.setTaskTriage(args.taskId, triage);
+        store.addEvent({
+          jobId: args.jobId,
+          taskId: args.taskId,
+          workspaceId: args.workspaceId,
+          type: 'triage',
+          payload: {
+            priority: triage.priority,
+            quickWin: triage.quickWin,
+            putoffRisk: triage.putoffRisk,
+          },
+        });
+      } catch (err) {
+        noteSarvamError(err);
+        // Prism triage is an enhancement; planning still finishes without it.
       }
     }
 

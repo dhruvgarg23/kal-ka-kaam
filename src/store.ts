@@ -5,7 +5,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_TIMEZONE } from './config.ts';
 import type { Plan } from './agent/schema.ts';
 import type {
+  CoworkMessageRecord,
+  CoworkSessionRecord,
   DraftRecord,
+  DubRecord,
+  DubStatus,
   EventRecord,
   ExtractionResult,
   InputKind,
@@ -21,6 +25,8 @@ import type {
   TaskDetail,
   TaskRecord,
   TaskStatus,
+  TaskTriage,
+  TriagePriority,
   Workspace,
 } from './types.ts';
 
@@ -88,6 +94,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   status TEXT NOT NULL DEFAULT 'captured',
   degraded INTEGER NOT NULL DEFAULT 0,
   plan_json TEXT,
+  triage_json TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   completed_at TEXT,
@@ -149,6 +156,54 @@ CREATE TABLE IF NOT EXISTS nudges (
 );
 CREATE INDEX IF NOT EXISTS idx_nudges_task ON nudges(task_id);
 CREATE INDEX IF NOT EXISTS idx_nudges_cache ON nudges(cache_key);
+
+CREATE TABLE IF NOT EXISTS dubs (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  nudge_id TEXT NOT NULL REFERENCES nudges(id) ON DELETE CASCADE,
+  source_language TEXT NOT NULL,
+  target_language TEXT NOT NULL,
+  status TEXT NOT NULL,
+  step_label TEXT,
+  progress INTEGER NOT NULL DEFAULT 0,
+  job_id TEXT,
+  error TEXT,
+  audio_mime TEXT,
+  audio_bytes BLOB,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  completed_at TEXT,
+  UNIQUE(nudge_id, target_language)
+);
+CREATE INDEX IF NOT EXISTS idx_dubs_task ON dubs(task_id);
+
+CREATE TABLE IF NOT EXISTS cowork_sessions (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  conversation_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cowork_messages (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES cowork_sessions(id) ON DELETE CASCADE,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cowork_messages_task ON cowork_messages(task_id, created_at);
+
+CREATE TABLE IF NOT EXISTS app_state (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 `;
 
 type Row = Record<string, unknown>;
@@ -271,6 +326,34 @@ function mapPlan(value: unknown): Plan | null {
   }
 }
 
+const TRIAGE_PRIORITIES: readonly TriagePriority[] = ['now', 'today', 'this_week', 'later'];
+
+function isTriagePriority(value: unknown): value is TriagePriority {
+  return typeof value === 'string' && (TRIAGE_PRIORITIES as readonly string[]).includes(value);
+}
+
+function mapTriage(value: unknown): TaskTriage | null {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const row = parsed as Record<string, unknown>;
+    if (!isTriagePriority(row.priority)) return null;
+    return {
+      priority: row.priority,
+      priorityConfidence: typeof row.priorityConfidence === 'number' ? row.priorityConfidence : 0,
+      quickWin: row.quickWin === true,
+      quickWinProbability: typeof row.quickWinProbability === 'number' ? row.quickWinProbability : 0,
+      putoffRisk: typeof row.putoffRisk === 'number' ? row.putoffRisk : 0,
+      putoffScore: typeof row.putoffScore === 'number' ? row.putoffScore : 0,
+      putoffLabel: str(row.putoffLabel),
+      model: str(row.model),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function mapTask(row: Row): TaskRecord {
   return {
     id: str(row.id),
@@ -288,6 +371,7 @@ function mapTask(row: Row): TaskRecord {
     status: str(row.status) as TaskStatus,
     degraded: Number(row.degraded) === 1,
     plan: mapPlan(row.plan_json),
+    triage: mapTriage(row.triage_json),
     createdAt: str(row.created_at),
     updatedAt: str(row.updated_at),
     completedAt: strOrNull(row.completed_at),
@@ -319,6 +403,49 @@ function mapNudge(row: Row): NudgeRecord {
     script: str(row.script),
     cacheKey: str(row.cache_key),
     audioMime: str(row.audio_mime),
+    createdAt: str(row.created_at),
+  };
+}
+
+function mapDub(row: Row): DubRecord {
+  return {
+    id: str(row.id),
+    taskId: str(row.task_id),
+    workspaceId: str(row.workspace_id),
+    nudgeId: str(row.nudge_id),
+    sourceLanguage: str(row.source_language),
+    targetLanguage: str(row.target_language),
+    status: str(row.status) as DubStatus,
+    stepLabel: strOrNull(row.step_label),
+    progress: typeof row.progress === 'number' ? row.progress : 0,
+    jobId: strOrNull(row.job_id),
+    error: strOrNull(row.error),
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
+    completedAt: strOrNull(row.completed_at),
+  };
+}
+
+function mapCoworkSession(row: Row): CoworkSessionRecord {
+  return {
+    id: str(row.id),
+    taskId: str(row.task_id),
+    workspaceId: str(row.workspace_id),
+    conversationId: str(row.conversation_id),
+    agentId: str(row.agent_id),
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
+  };
+}
+
+function mapCoworkMessage(row: Row): CoworkMessageRecord {
+  return {
+    id: str(row.id),
+    sessionId: str(row.session_id),
+    taskId: str(row.task_id),
+    workspaceId: str(row.workspace_id),
+    role: str(row.role) === 'assistant' ? 'assistant' : 'user',
+    content: str(row.content),
     createdAt: str(row.created_at),
   };
 }
@@ -422,6 +549,25 @@ export interface UpdateInputIngestPatch {
   ingestError?: string | null;
 }
 
+export interface CreateDubInput {
+  taskId: string;
+  workspaceId: string;
+  nudgeId: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  jobId: string;
+  status?: DubStatus;
+  stepLabel?: string | null;
+  progress?: number;
+}
+
+export interface CreateCoworkSessionInput {
+  taskId: string;
+  workspaceId: string;
+  conversationId: string;
+  agentId: string;
+}
+
 /** Columns added to `inputs` after Day 1; applied additively to existing databases. */
 const INPUT_MIGRATIONS: Array<[string, string]> = [
   ['media_key', 'TEXT'],
@@ -462,6 +608,9 @@ export class Store {
     );
     if (!taskColumns.has('snoozed_until')) {
       this.db.exec('ALTER TABLE tasks ADD COLUMN snoozed_until TEXT');
+    }
+    if (!taskColumns.has('triage_json')) {
+      this.db.exec('ALTER TABLE tasks ADD COLUMN triage_json TEXT');
     }
   }
 
@@ -751,7 +900,7 @@ export class Store {
              title = ?, category = ?, language = ?,
              deadline_iso = ?, deadline_source = ?, deadline_confidence = ?,
              amount_rupees = ?, vendor = ?, why_it_matters = ?,
-             status = ?, degraded = ?, plan_json = ?, updated_at = ?,
+             status = ?, degraded = ?, plan_json = ?, triage_json = NULL, updated_at = ?,
              snoozed_until = NULL
            WHERE id = ?`,
         )
@@ -813,6 +962,14 @@ export class Store {
       this.db.exec('ROLLBACK');
       throw err;
     }
+    return this.getTask(taskId);
+  }
+
+  setTaskTriage(taskId: string, triage: TaskTriage | null): TaskRecord | null {
+    const now = new Date().toISOString();
+    this.db
+      .prepare('UPDATE tasks SET triage_json = ?, updated_at = ? WHERE id = ?')
+      .run(triage ? JSON.stringify(triage) : null, now, taskId);
     return this.getTask(taskId);
   }
 
@@ -1010,6 +1167,240 @@ export class Store {
     return rows.map(mapNudge);
   }
 
+  // ---- dubs (Sarvam Content Studio) ---------------------------------------
+
+  createDub(input: CreateDubInput): DubRecord {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO dubs
+           (id, task_id, workspace_id, nudge_id, source_language, target_language,
+            status, step_label, progress, job_id, error, audio_mime, audio_bytes,
+            created_at, updated_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, NULL)`,
+      )
+      .run(
+        id,
+        input.taskId,
+        input.workspaceId,
+        input.nudgeId,
+        input.sourceLanguage,
+        input.targetLanguage,
+        input.status ?? 'processing',
+        input.stepLabel ?? null,
+        input.progress ?? 0,
+        input.jobId,
+        now,
+        now,
+      );
+    return this.getDub(id) as DubRecord;
+  }
+
+  getDub(id: string, workspaceId?: string): DubRecord | null {
+    const row = workspaceId
+      ? (this.db
+          .prepare('SELECT * FROM dubs WHERE id = ? AND workspace_id = ?')
+          .get(id, workspaceId) as Row | undefined)
+      : (this.db.prepare('SELECT * FROM dubs WHERE id = ?').get(id) as Row | undefined);
+    return row ? mapDub(row) : null;
+  }
+
+  findDubByNudgeAndTarget(nudgeId: string, targetLanguage: string): DubRecord | null {
+    const row = this.db
+      .prepare('SELECT * FROM dubs WHERE nudge_id = ? AND target_language = ?')
+      .get(nudgeId, targetLanguage) as Row | undefined;
+    return row ? mapDub(row) : null;
+  }
+
+  listDubsForTask(taskId: string, workspaceId?: string): DubRecord[] {
+    const rows = workspaceId
+      ? (this.db
+          .prepare('SELECT * FROM dubs WHERE task_id = ? AND workspace_id = ? ORDER BY created_at ASC')
+          .all(taskId, workspaceId) as Row[])
+      : (this.db
+          .prepare('SELECT * FROM dubs WHERE task_id = ? ORDER BY created_at ASC')
+          .all(taskId) as Row[]);
+    return rows.map(mapDub);
+  }
+
+  updateDubProgress(id: string, patch: { progress?: number; stepLabel?: string | null }): DubRecord | null {
+    const sets: string[] = [];
+    const values: Array<string | number | null> = [];
+    if (patch.progress !== undefined) {
+      sets.push('progress = ?');
+      values.push(Math.max(0, Math.min(100, Math.round(patch.progress))));
+    }
+    if (patch.stepLabel !== undefined) {
+      sets.push('step_label = ?');
+      values.push(patch.stepLabel);
+    }
+    if (sets.length > 0) {
+      sets.push('updated_at = ?');
+      values.push(new Date().toISOString());
+      this.db.prepare(`UPDATE dubs SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
+    }
+    return this.getDub(id);
+  }
+
+  completeDub(id: string, input: { audioMime: string; audioBytes: Uint8Array }): DubRecord | null {
+    const now = new Date().toISOString();
+    const bytes = new Uint8Array(input.audioBytes.byteLength);
+    bytes.set(input.audioBytes);
+    this.db
+      .prepare(
+        `UPDATE dubs SET status = 'completed', progress = 100, step_label = NULL,
+           error = NULL, audio_mime = ?, audio_bytes = ?, updated_at = ?, completed_at = ?
+         WHERE id = ?`,
+      )
+      .run(input.audioMime, bytes, now, now, id);
+    return this.getDub(id);
+  }
+
+  failDub(id: string, error: string): DubRecord | null {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE dubs SET status = 'failed', error = ?, updated_at = ?, completed_at = ?
+         WHERE id = ?`,
+      )
+      .run(error, now, now, id);
+    return this.getDub(id);
+  }
+
+  deleteDub(id: string): boolean {
+    const result = this.db.prepare('DELETE FROM dubs WHERE id = ?').run(id);
+    return Number(result.changes) > 0;
+  }
+
+  getDubAudio(id: string, workspaceId: string): { dub: DubRecord; audioMime: string; audioBytes: Uint8Array } | null {
+    const row = this.db
+      .prepare('SELECT * FROM dubs WHERE id = ? AND workspace_id = ?')
+      .get(id, workspaceId) as Row | undefined;
+    if (!row) return null;
+    const dub = mapDub(row);
+    const audioBytes = bytesFromBlob(row.audio_bytes);
+    return {
+      dub,
+      audioMime: str(row.audio_mime) || 'audio/wav',
+      audioBytes,
+    };
+  }
+
+  // ---- Cowork follow-through chat -----------------------------------------
+
+  findCoworkSession(taskId: string, workspaceId: string): CoworkSessionRecord | null {
+    const row = this.db
+      .prepare('SELECT * FROM cowork_sessions WHERE task_id = ? AND workspace_id = ?')
+      .get(taskId, workspaceId) as Row | undefined;
+    return row ? mapCoworkSession(row) : null;
+  }
+
+  createCoworkSession(input: CreateCoworkSessionInput): CoworkSessionRecord {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO cowork_sessions
+           (id, task_id, workspace_id, conversation_id, agent_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, input.taskId, input.workspaceId, input.conversationId, input.agentId, now, now);
+    return this.findCoworkSession(input.taskId, input.workspaceId) as CoworkSessionRecord;
+  }
+
+  addCoworkExchange(input: {
+    sessionId: string;
+    taskId: string;
+    workspaceId: string;
+    userContent: string;
+    assistantContent: string;
+    now?: string;
+  }): CoworkMessageRecord[] {
+    const userCreatedAt = input.now ?? new Date().toISOString();
+    const assistantCreatedAt = new Date(Date.parse(userCreatedAt) + 1).toISOString();
+    const user: CoworkMessageRecord = {
+      id: randomUUID(),
+      sessionId: input.sessionId,
+      taskId: input.taskId,
+      workspaceId: input.workspaceId,
+      role: 'user',
+      content: input.userContent,
+      createdAt: userCreatedAt,
+    };
+    const assistant: CoworkMessageRecord = {
+      id: randomUUID(),
+      sessionId: input.sessionId,
+      taskId: input.taskId,
+      workspaceId: input.workspaceId,
+      role: 'assistant',
+      content: input.assistantContent,
+      createdAt: assistantCreatedAt,
+    };
+    this.db.exec('BEGIN');
+    try {
+      const insert = this.db.prepare(
+        `INSERT INTO cowork_messages (id, session_id, task_id, workspace_id, role, content, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      insert.run(
+        user.id,
+        user.sessionId,
+        user.taskId,
+        user.workspaceId,
+        user.role,
+        user.content,
+        user.createdAt,
+      );
+      insert.run(
+        assistant.id,
+        assistant.sessionId,
+        assistant.taskId,
+        assistant.workspaceId,
+        assistant.role,
+        assistant.content,
+        assistant.createdAt,
+      );
+      this.db
+        .prepare('UPDATE cowork_sessions SET updated_at = ? WHERE id = ?')
+        .run(assistantCreatedAt, input.sessionId);
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+    return [user, assistant];
+  }
+
+  listCoworkMessages(taskId: string, workspaceId?: string): CoworkMessageRecord[] {
+    const rows = workspaceId
+      ? (this.db
+          .prepare(
+            'SELECT * FROM cowork_messages WHERE task_id = ? AND workspace_id = ? ORDER BY created_at ASC, id ASC',
+          )
+          .all(taskId, workspaceId) as Row[])
+      : (this.db
+          .prepare('SELECT * FROM cowork_messages WHERE task_id = ? ORDER BY created_at ASC, id ASC')
+          .all(taskId) as Row[]);
+    return rows.map(mapCoworkMessage);
+  }
+
+  // ---- app state ----------------------------------------------------------
+
+  getAppState(key: string): string | null {
+    const row = this.db.prepare('SELECT value FROM app_state WHERE key = ?').get(key) as Row | undefined;
+    return row ? strOrNull(row.value) : null;
+  }
+
+  setAppState(key: string, value: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      )
+      .run(key, value, new Date().toISOString());
+  }
+
   getTaskDetail(taskId: string, workspaceId: string): TaskDetail | null {
     const task = this.getTask(taskId);
     if (!task || task.workspaceId !== workspaceId) return null;
@@ -1021,6 +1412,8 @@ export class Store {
       events: this.listTaskEvents(taskId),
       reminders: this.listTaskReminders(taskId, workspaceId),
       nudges: this.listNudgesForTask(taskId, workspaceId),
+      dubs: this.listDubsForTask(taskId, workspaceId),
+      coworkMessages: this.listCoworkMessages(taskId, workspaceId),
       input: input ? toPublicInput(input) : null,
     };
   }

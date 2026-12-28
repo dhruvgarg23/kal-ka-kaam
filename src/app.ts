@@ -10,6 +10,8 @@ import { registerInputRoutes } from './routes/inputs.ts';
 import { registerTaskRoutes } from './routes/tasks.ts';
 import { registerCalendarRoutes } from './routes/calendar.ts';
 import { registerNudgeRoutes } from './routes/nudges.ts';
+import { registerDubRoutes } from './routes/dubs.ts';
+import { registerCoworkRoutes } from './routes/cowork.ts';
 import { registerReminderRoutes } from './routes/reminders.ts';
 import { registerMetaRoutes } from './routes/meta.ts';
 import { createReminderHub } from './reminders/hub.ts';
@@ -62,6 +64,8 @@ export async function buildApp(
             store: deps.store,
             sarvam: deps.sarvam,
             speech: deps.speech,
+            dictate: deps.dictate,
+            prism: deps.prism,
             vision: deps.vision,
             translate: deps.translate,
             uploadDir: deps.config.uploadDir,
@@ -82,6 +86,8 @@ export async function buildApp(
   registerTaskRoutes(app, routeDeps);
   registerCalendarRoutes(app, routeDeps);
   registerNudgeRoutes(app, routeDeps);
+  registerDubRoutes(app, routeDeps);
+  registerCoworkRoutes(app, routeDeps);
   registerReminderRoutes(app, routeDeps);
 
   for (const [pathname, spec] of Object.entries(STATIC_FILES)) {

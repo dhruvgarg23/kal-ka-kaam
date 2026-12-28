@@ -225,6 +225,8 @@ export function registerTaskRoutes(app: FastifyInstance, deps: RouteDeps): void 
         events: deps.store.listTaskEvents(task.id),
         reminders: deps.store.listTaskReminders(task.id, workspace.id),
         nudges: deps.store.listNudgesForTask(task.id, workspace.id),
+        dubs: deps.store.listDubsForTask(task.id, workspace.id),
+        coworkMessages: deps.store.listCoworkMessages(task.id, workspace.id),
         input: detail.input,
       }
     );

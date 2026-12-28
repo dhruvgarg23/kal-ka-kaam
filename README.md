@@ -6,7 +6,7 @@ Built solo for the **Sarvam Year-End Hackathon 2026** — **Resolution 05 · Sto
 
 **Live demo:** [https://kal-ka-kaam.onrender.com/](https://kal-ka-kaam.onrender.com/)
 
-> **Status:** text, bill photo/PDF and voice-note inputs run end-to-end on Sarvam 105B, Document AI (Vision Extract), Saaras v4, Mayura Translate and Sarvam's latest TTS model — with `.ics` calendar export, reminder scheduling, snooze, voice nudges, full UI localization across English + 10 Indian languages, per-session rate limits, a credits-exhausted circuit breaker and banner, a live Docker deploy on Render and GitHub Actions CI.
+> **Status:** text, bill photo/PDF and voice-note inputs run end-to-end on Sarvam 105B, Document AI (Vision Extract), Dictate (with Saaras v4 fallback), Mayura Translate, Sarvam Prism, Sarvam's latest TTS model, Content Studio voice dubbing and Cowork — with `.ics` calendar export, reminder scheduling, snooze, voice nudges, dubbed nudges, follow-through chat, full UI localization across English + 10 Indian languages, per-session rate limits, a credits-exhausted circuit breaker and banner, a live Docker deploy on Render and GitHub Actions CI.
 
 ---
 
@@ -16,14 +16,17 @@ Built solo for the **Sarvam Year-End Hackathon 2026** — **Resolution 05 · Sto
 - Anonymous workspace scoped by an `httpOnly` cookie; optional contact fields.
 - **Type** a chore (up to 4,000 characters) in English, Hinglish, Hindi or other Indian scripts.
 - **Photo / PDF** upload (PNG, JPEG, TIFF, PDF; up to 10 MB) — Sarvam **Vision Extract** (`sarvam-vision-v1`) reads the vendor, amount, due date, reference number and action required, then shows what it read with per-field confidence.
-- **Voice note** — record up to 30 seconds in the browser or upload audio (WAV, MP3, M4A, OGG/WebM, FLAC; up to 10 MB) — **Saaras v4** (`saaras:v4`) transcribes it, auto-detects the language, and the transcript is shown alongside the plan.
+- **Voice note** — record up to 30 seconds in the browser or upload audio (WAV, MP3, M4A, OGG/WebM, FLAC; up to 10 MB) — **Sarvam Dictate** (`POST /v2/dictate`, `mode=codemix`) transcribes and cleans up the note and auto-detects the language; if Dictate is unavailable or returns no speech, the app falls back to **Saaras v4** (`saaras:v4`). The transcript is shown alongside the plan, and the crew slip records which transcriber was used.
 - Three one-click demo inputs: an electricity bill photo, a LIC renewal voice note and a landlord message in Hinglish.
 - **Sarvam 105B** turns the input (text, transcript or extracted document fields) into a structured plan: title, category, language, deadline, amount, vendor, steps and optional ready-to-use drafts.
+- **Sarvam Prism read** — after planning, Sarvam Prism's Decisions API scores the task with calibrated confidence for urgency (`now` / `today` / `this_week` / `later`), whether it is a quick win, and how likely you are to keep putting it off. The task card shows a localized triage strip (priority, quick-win, put-off risk) and the crew slip credits Prism. If Prism fails, planning still finishes without a triage strip.
 - Live progress: the UI streams stage changes plus "Listening to your voice note…" / "Reading your document…" updates as the job runs, then renders the task card with steps, copyable drafts and mark done / undo.
 - **Calendar export** — download an RFC 5545 `.ics` file with the deadline and four `VALARM` reminders (T-7d, T-1d, T-2h, T-0) from the task card.
 - **Voice nudge** — generate a short spoken reminder in the task/UI language using Sarvam's latest TTS model, play it inline and download the audio. Generated audio is cached by content hash so repeats don't re-bill.
+- **Dub the nudge with Content Studio** — once a voice nudge exists, pick another Indian language and dub it through Sarvam's Content Studio Dubbing API: the app uploads the nudge audio, starts the job, shows live progress while polling, then plays and offers the dubbed audio for download. Completed dubs are cached per nudge + target language, and failed jobs can be retried.
+- **Ask Cowork** — on planned tasks, ask the deployed Cowork agent for one tiny next step or a ready-to-send line. The app creates, versions and deploys a `smaran-follow-through` Managed Agent once (or uses a pinned `SARVAM_COWORK_AGENT_ID`), keeps one Cowork conversation per task, stores the chat, and replies in the language you wrote in.
 - **Reminders & snooze** — deadline reminders are scheduled automatically (quiet hours 22:00–07:00 IST respected), the task card shows the next reminder, snooze (1 hour / till tomorrow) reschedules it, and due reminders arrive over SSE as an in-app toast (plus a system notification when permitted).
-- **Full UI localization** — English + 10 Indian languages (`hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `pa-IN`, `od-IN`), including task translation via Mayura.
+- **Full UI localization** — English + 10 Indian languages (`hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `pa-IN`, `od-IN`), including task translation via Mayura and all new triage, dubbing and Cowork controls (174 UI keys per language).
 - **Rate limits & credits resilience** — sliding-window limits per anonymous session (60 API requests/min, 10 heavy jobs/hour) return a localized `429` with `Retry-After`; any upstream Sarvam `402` trips a 5-minute credits guard that fails new heavy work fast with a friendly `402` and shows a localized "Sarvam credits are exhausted" banner in the UI (cached translations and nudges stay available). See [Limits & credits resilience](#limits--credits-resilience).
 - Graceful degraded mode:
   - if Sarvam is unavailable, a deterministic fallback plan is shown and clearly marked;
@@ -51,7 +54,7 @@ There is no build step. `npm start` runs `node src/server.ts`.
 |---|---|
 | `npm start` | Start the server on `http://127.0.0.1:3000` |
 | `npm run dev` | Same, with `node --watch` auto-restart |
-| `npm test` | 102 tests with `node --test` (offline, in-memory SQLite, fake Sarvam clients) |
+| `npm test` | 136 tests with `node --test` (offline, in-memory SQLite, fake Sarvam clients) |
 | `npm run typecheck` | `tsc --noEmit` |
 
 Without `SARVAM_API_KEY`, text inputs still produce a deterministic fallback plan; voice/document uploads end in a guided fallback instead of failing. Both are marked degraded.
@@ -69,12 +72,17 @@ Environment variables are loaded from `.env` in the repo root (existing environm
 | `DATABASE_PATH` | `data/kk.db` | SQLite file; created automatically. |
 | `UPLOAD_DIR` | `uploads` | Where uploaded voice notes and documents are stored (created automatically). |
 | `SARVAM_CHAT_MODEL` | `sarvam-105b` | Sarvam chat model for planning. |
-| `SARVAM_STT_MODEL` | `saaras:v4` | Sarvam speech-to-text model. |
+| `SARVAM_STT_MODEL` | `saaras:v4` | Sarvam speech-to-text fallback model. |
+| `SARVAM_DICTATE_MODEL` | — | Optional Dictate model override (omitted for the default). |
 | `SARVAM_VISION_MODEL` | `sarvam-vision-v1` | Sarvam Document AI (Vision Extract) model. |
 | `SARVAM_TRANSLATE_MODEL` | `mayura:v1` | Sarvam Mayura translation model. |
-| `SARVAM_TTS_MODEL` | — | TTS model enabled for your Sarvam account (required for voice nudges). |
+| `SARVAM_PRISM_MODEL` | `sarvam-prism` | Sarvam Prism model used for task triage. |
+| `SARVAM_TTS_MODEL` | — | TTS model enabled for your Sarvam account (required for voice nudges and nudge dubbing). |
 | `SARVAM_TTS_SPEAKER` | — | Default voice for voice nudges. |
 | `SARVAM_TTS_VOICES` | — | Optional JSON map of per-language voices, e.g. `{"hi-IN":"<voice-id>"}`. |
+| `SARVAM_DUBBING_BASE_URL` | `https://api.sarvam.ai/dubbing` | Base URL for Content Studio Dubbing API. |
+| `SARVAM_COWORK_BASE_URL` | `https://chat.sarvamclaw.sarvam.ai` | Base URL for Cowork Managed Agents. |
+| `SARVAM_COWORK_AGENT_ID` | — | Optional pinned Cowork agent id; otherwise the app creates and persists its own deployed agent. |
 | `SARVAM_REASONING_EFFORT` | `low` | `off`, `low`, `medium`, `high`. |
 | `SARVAM_TEMPERATURE` | `0.2` | Lower is more consistent for structured output. |
 
@@ -86,17 +94,24 @@ Environment variables are loaded from `.env` in the repo root (existing environm
 |---|---|---|
 | **Token Factory** | Planning: turns messy chores into structured steps and drafts | Sarvam 105B via `POST /v2/chat/completions` |
 | **Document AI** | Reads bill photos and PDFs into typed fields with confidence | Vision Extract via `POST /doc-ai/v1/job/extract` |
-| **Saaras** | Transcribes voice notes and detects the language | `saaras:v4` via `POST /speech-to-text` |
+| **Dictate** | Primary voice-note transcription, cleanup and language detection | `POST /v2/dictate` (`mode=codemix`) |
+| **Saaras** | Voice-note fallback transcriber if Dictate fails or returns empty | `saaras:v4` via `POST /speech-to-text` |
 | **Mayura** | Translates plans, steps, drafts and questions across 11 languages | `mayura:v1` via `POST /translate` |
+| **Sarvam Prism** | Calibrated task triage after planning | Decisions API `POST /v2/systemone` (`sarvam-prism`) |
 | **Sarvam's latest TTS model** | Speaks short reminders as voice nudges | `POST /text-to-speech`, model/voice from env |
+| **Content Studio** | Dubs a voice nudge into another Indian language | Dubbing API `/dubbing/jobs` (create, upload, start, live-status, export, download) |
+| **Cowork** | Follow-through coaching chat on planned tasks | Managed Agents (`/v2/agents`, `/v1/conversations`, `/v1/responses`) |
 
 - **Sarvam 105B** (`POST /v2/chat/completions`, strict JSON-schema response format) produces the structured task plan from text, a voice transcript or extracted document fields. The adapter validates output, repairs invalid JSON once, retries transient 429/5xx errors and fails fast with actionable hints on auth/credit errors.
 - **Sarvam Vision Extract / Document AI** (`sarvam-vision-v1`, `POST /doc-ai/v1/job/extract`) runs an async extraction job on bill photos and PDFs with a typed schema (`document_type`, `vendor`, `amount_rupees`, `due_date`, `reference_number`, `action_required`, `summary`), polls job status, then reads normalized fields and per-field confidence from the results.
-- **Saaras v4** (`saaras:v4`, `POST /speech-to-text`, `mode=transcribe`, `language_code=unknown`) transcribes voice notes up to 30 seconds and auto-detects the language. Longer audio is not chunked; the UI limits recordings to 30 seconds.
+- **Sarvam Dictate** (`POST /v2/dictate`, multipart `file` + `mode=codemix`, `language_code` omitted for auto-detection) transcribes voice notes up to 30 seconds using the finished `text` and raw `transcript`, maps provider Odia `or-IN` to the app's `od-IN`, and records a `transcription` event (`provider: "dictate"`). If Dictate fails or returns no speech, **Saaras v4** (`saaras:v4`, `POST /speech-to-text`, `mode=transcribe`, `language_code=unknown`) is used as fallback. Longer audio is not chunked; the UI limits recordings to 30 seconds.
 - **Mayura** (`mayura:v1`, `POST /translate`, `mode=modern-colloquial`) translates generated plans, steps, drafts and clarifying questions across English + 10 Indian languages (`hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `pa-IN`, `od-IN`).
+- **Sarvam Prism** (`POST /v2/systemone`, model `sarvam-prism` by default) receives the task state and three typed questions — a `choice` for priority (`now` / `today` / `this_week` / `later`), a `noul` for quick win, and a `score` for put-off risk — and returns calibrated probabilities/confidence that are stored as `task.triage` with a `triage` event. Prism failures never block planning.
 - **Sarvam's latest TTS model** (`POST /text-to-speech`) turns short per-language nudge templates into spoken reminders. The model and voice are configured through `SARVAM_TTS_MODEL` / `SARVAM_TTS_SPEAKER` (or `SARVAM_TTS_VOICES`) and are never hardcoded; audio is cached by content hash and streamed from `/api/nudges/:id/audio`.
+- **Content Studio Dubbing** (`/dubbing/jobs`): create a job with source/target language and `export_options: ["audio"]` + `voice_cloning`, `PUT` the nudge WAV directly to the returned signed upload URL (no API key sent to storage), `POST /jobs/{id}/start`, poll `GET /jobs/{id}/live-status`, then read `GET /jobs/{id}/export-status?limit=20` and download the finished audio. Odia is mapped `od-IN` ↔ `or-IN`. Dubs require TTS for the source nudge and are cached per nudge + target language.
+- **Cowork Managed Agents** (`https://chat.sarvamclaw.sarvam.ai`, `Authorization: Bearer` + `X-Panja-Origin: managed_agents`): the app creates a `smaran-follow-through` agent, adds a version and deploys it once (id persisted in `app_state`, or pinned via `SARVAM_COWORK_AGENT_ID`), opens one conversation per task, sends the user message through `POST /v1/responses`, polls the response status, and extracts only assistant `text` parts (ignoring reasoning) into the stored chat.
 
-All calls use the `api-subscription-key` header from server-side env only. Upstream errors are mapped into the app's error envelope; `402` out-of-credits fails fast with a clear hint.
+All Sarvam calls use the `api-subscription-key` header (or `Authorization: Bearer` for Cowork) from server-side env only. Upstream errors are mapped into the app's error envelope; `402` out-of-credits fails fast with a clear hint. `GET /api/config` reports which products are configured under `products: { dictate, prism, dubbing, cowork }` so the UI degrades cleanly when a feature is unavailable.
 
 ---
 
@@ -107,10 +122,10 @@ Limits are enforced in memory per anonymous workspace/session (the `kk_sid` cook
 | Bucket | Limit | Applies to |
 |---|---|---|
 | General API requests | **60 / minute** per session | Every `/api/*` request that resolves a workspace |
-| Heavy jobs | **10 / hour** per session | `POST /api/inputs` (new text/photo/PDF/voice plan) and uncached `POST /api/tasks/:id/nudges` |
+| Heavy jobs | **10 / hour** per session | `POST /api/inputs` (new text/photo/PDF/voice plan), uncached `POST /api/tasks/:id/nudges`, and new `POST /api/tasks/:id/dubs` jobs |
 
-- **429 Too Many Requests** includes a `Retry-After` header (seconds) and the envelope `{ "error": { "status": 429, "code": "rate_limited" | "heavy_limit", "retryAfter": "60", "message": "...", "hint": "..." } }`. Cache hits (repeated nudges, translated views) and read endpoints do not consume heavy quota.
-- **402 Credits guard** — when any Sarvam call (planning, transcription, extraction, translation, TTS) returns `402`, the app opens a 5-minute circuit breaker. New heavy/translation calls then fail fast with `402`, `code: "credits_exhausted"`, `Retry-After`, message `Sarvam credits are exhausted.` and hint `Top up your Sarvam credits on Indus, then try again.` without calling Sarvam again. Cached nudges/translations still serve.
+- **429 Too Many Requests** includes a `Retry-After` header (seconds) and the envelope `{ "error": { "status": 429, "code": "rate_limited" | "heavy_limit", "retryAfter": "60", "message": "...", "hint": "..." } }`. Cache hits (repeated nudges, translated views, cached dubs) and read endpoints do not consume heavy quota.
+- **402 Credits guard** — when any Sarvam call (planning, transcription, extraction, translation, Prism, TTS, dubbing, Cowork) returns `402`, the app opens a 5-minute circuit breaker. New heavy/translation/dub/Cowork calls then fail fast with `402`, `code: "credits_exhausted"`, `Retry-After`, message `Sarvam credits are exhausted.` and hint `Top up your Sarvam credits on Indus, then try again.` without calling Sarvam again. Cached nudges/translations/dubs still serve.
 - **UI** — the app shows a localized banner (“Sarvam credits are exhausted — top up on Indus, then try again”) on any `402` or on load when `/api/config` reports `creditsExhausted: true`; `429` errors are translated with the retry wait in all 11 languages. `GET /api/config` exposes `creditsExhausted` and `limits: { requestsPerMinute, heavyJobsPerHour }` for clients.
 
 ---
@@ -136,7 +151,7 @@ All endpoints return JSON (except static files, sample assets and SSE). Errors u
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/health` | Liveness, DB check, whether a Sarvam key is configured |
-| `GET` | `/api/config` | Chat model, supported language codes, max input length, `creditsExhausted`, request/heavy limits |
+| `GET` | `/api/config` | Chat model, supported language codes, max input length, `products: { dictate, prism, dubbing, cowork }`, `creditsExhausted`, request/heavy limits |
 | `GET` | `/api/samples` | The three demo inputs (bill photo, voice note, text) with asset URLs |
 | `GET` | `/samples/:file` | Serves the public demo assets from `public/samples/` |
 | `GET` | `/api/session` | Get (or create) the anonymous workspace; sets `kk_sid` cookie |
@@ -145,18 +160,25 @@ All endpoints return JSON (except static files, sample assets and SSE). Errors u
 | `GET` | `/api/jobs/:id` | Job status plus event log |
 | `GET` | `/api/jobs/:id/events` | SSE stream of job events until the job finishes |
 | `GET` | `/api/tasks` | Recent tasks in the workspace |
-| `GET` | `/api/tasks/:id` | Task + steps + drafts + events + reminders + nudges + `input` (transcript / extraction) |
+| `GET` | `/api/tasks/:id` | Task (with `triage`) + steps + drafts + events + reminders + nudges + dubs + `coworkMessages` + `input` (transcript / extraction) |
 | `POST` | `/api/tasks/:id/translate` | `{ "targetLanguage": "hi-IN" }` → translated task view (cached) |
 | `PATCH` | `/api/tasks/:id` | `{ "status": "done" \| "ready" }` or `{ "title": "..." }`; cancels/reschedules reminders |
 | `GET` | `/api/tasks/:id/calendar.ics` | RFC 5545 `.ics` download with four `VALARM` reminders (ETag/304 supported) |
 | `POST` | `/api/tasks/:id/nudges` | `{ "language"?: "...", "voice"?: "..." }` → `{ nudgeId, audioUrl, script, cached }` |
 | `GET` | `/api/nudges/:id/audio` | Streams the generated nudge audio (`audio/wav`, private cache) |
+| `POST` | `/api/tasks/:id/dubs` | `{ "targetLanguage": "hi-IN", "sourceLanguage"?: "..." }` → creates/reuses a Content Studio dub of the latest nudge (`201` new, `200` cached); `503` if dubbing/TTS is not configured |
+| `GET` | `/api/dubs/:id` | Polls live status + export list for a processing dub; returns `{ dubId, status, progress, stepLabel, audioUrl, error, ... }` |
+| `GET` | `/api/dubs/:id/audio` | Streams the completed dubbed audio (`inline`, `smaran-dub-<lang>.<ext>`, private cache) |
+| `GET` | `/api/tasks/:id/cowork` | Lists the task's Cowork chat messages and session |
+| `POST` | `/api/tasks/:id/cowork` | `{ "message": "..." }` (1–1000 chars) → sends to the Cowork agent and returns `{ messages }`; `503` if Cowork is not configured |
 | `POST` | `/api/tasks/:id/actions/:action` | `confirm_done` or `snooze` (`{ "minutes"?: 60 }` or `{ "until": ISO }`) |
 | `GET` | `/api/reminders/stream` | SSE stream of due reminder events for the workspace |
 
 `POST /api/inputs` limits: one file per request, 10 MB max, file kind detected from magic bytes only. Errors use the envelope: `400` missing/empty file, `413` too large, `415` unsupported type or content type, `429` rate/heavy limit (with `Retry-After`), `402` credits exhausted (fast-fail while the guard is open).
 
-Job events include the stage sequence `captured → understood → planned → ready` (or `needs_clarification` on `ready`), optional `degraded`, and media-only `progress` events (`transcribing`, `extracting`, `planning`) with a human-readable message.
+Job events include the stage sequence `captured → understood → planned → ready` (or `needs_clarification` on `ready`), optional `degraded`, an optional `transcription` event when Dictate was used (`{ provider: "dictate", language }`), an optional `triage` event after Prism scores the task (`{ priority, quickWin, putoffRisk }`), and media-only `progress` events (`transcribing`, `extracting`, `planning`) with a human-readable message.
+
+Dubs and Cowork share the same error envelope. `POST /api/tasks/:id/dubs` returns `400` for invalid or identical source/target languages, maps upstream Sarvam errors from the job flow, and returns `429`/`402` from the heavy-job and credits guards. `POST /api/tasks/:id/cowork` returns `400` for validation errors and maps Sarvam auth/credit errors; both endpoints return `404` for tasks outside the current workspace.
 
 ---
 
@@ -188,24 +210,28 @@ docker run -d -p 3000:3000 --env-file .env -v smaran-data:/app/data smaran
 │   ├── limits.ts              # sliding-window rate limiter + credits circuit breaker
 │   ├── sarvam/
 │   │   ├── client.ts          # Sarvam 105B chat client
-│   │   ├── speech.ts          # Saaras v4 speech-to-text client
+│   │   ├── speech.ts          # Saaras v4 speech-to-text fallback client
+│   │   ├── dictate.ts         # Sarvam Dictate primary voice transcription client
 │   │   ├── vision.ts          # Sarvam Vision Extract async client
 │   │   ├── translate.ts       # Mayura translation client
+│   │   ├── prism.ts           # Sarvam Prism Decisions API triage client
 │   │   ├── tts.ts             # Sarvam's latest TTS model client (voice nudges)
+│   │   ├── dubbing.ts         # Content Studio Dubbing API client
+│   │   ├── cowork.ts          # Cowork Managed Agents client
 │   │   └── http.ts            # shared retry/error mapping
 │   ├── agent/                 # plan schema, prompts, orchestrator, fallbacks
 │   ├── execution/ics.ts       # RFC 5545 calendar generator
-│   ├── nudges/script.ts       # per-language nudge templates
+│   ├── nudges/                # nudge templates + shared prepare/synthesize service
 │   ├── reminders/             # schedule rules, scheduler, SSE hub
-│   └── routes/                # session, inputs, tasks, calendar, nudges, reminders, meta, guard
+│   └── routes/                # session, inputs, tasks, calendar, nudges, dubs, cowork, reminders, meta, guard
 ├── public/
 │   ├── index.html / app.js / styles.css   # single-page frontend (no framework)
-│   ├── i18n.js                # 11-language UI strings (143 keys/language)
+│   ├── i18n.js                # 11-language UI strings (174 keys/language)
 │   └── samples/               # bill.png, lic-renewal.wav demo assets
 ├── docs/
 │   ├── DEMO_SCRIPT.md         # 90-second demo shot list
 │   └── screenshots/           # README screenshots (desktop, mobile, Hindi)
-├── test/                      # 102 offline tests
+├── test/                      # 136 offline tests
 ├── deploy/README.md           # deployment guide
 ├── Dockerfile / .dockerignore
 ├── .github/workflows/ci.yml
@@ -220,7 +246,7 @@ docker run -d -p 3000:3000 --env-file .env -v smaran-data:/app/data smaran
 - [x] **Day 1 — Dec 25:** public repo, Fastify skeleton, Sarvam 105B text → structured plan, single-screen UI, tests.
 - [x] **Day 2 — Dec 26:** bill photo/PDF extraction (Vision Extract), voice notes (Saaras v4), capture UI with live progress and source display, upload security, Dockerfile + CI, live Render deploy.
 - [x] **Day 3 — Dec 27:** 10 Indian languages + Mayura translation, `.ics` calendar export, voice nudges via Sarvam's latest TTS model, reminder scheduler + snooze + SSE notifications.
-- [x] **Day 4 — Dec 28:** 60/min + 10/hour per-session rate limits with `Retry-After`, 402 credits guard + localized banner, README screenshots, 90-second demo script, docs and tests.
+- [x] **Day 4 — Dec 28:** Sarvam Prism triage strip, Dictate voice transcription (Saaras fallback), Content Studio dub-nudge flow, Cowork follow-through chat, 60/min + 10/hour per-session rate limits with `Retry-After`, 402 credits guard + localized banner, README screenshots, 90-second demo script, docs and tests.
 - [ ] **Day 5 — Dec 29–30:** demo video upload, freeze, fixes, final submission.
 
 ---
