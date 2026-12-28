@@ -2,7 +2,7 @@
 
 **Tomorrow's work, done today.** Smaran is a multilingual agent that turns everyday chores into done work: tell it what you've been putting off — type it, upload a bill photo/PDF or record a voice note — and it understands the messy input, plans the next step and drafts the boring reply in your language.
 
-Built solo for the **Sarvam Year-End Hackathon 2026 · Track 5 — Stop Procrastinating** (Dec 25–30, 2026).
+Built solo for the **Sarvam Year-End Hackathon 2026** — **Resolution 05 · Stop Procrastinating**: *“Build an agent that gets everyday tasks done for you.”* (Dec 25–30, 2026).
 
 **Live demo:** [https://kal-ka-kaam.onrender.com/](https://kal-ka-kaam.onrender.com/)
 
@@ -228,6 +228,7 @@ docker run -d -p 3000:3000 --env-file .env -v smaran-data:/app/data smaran
 ## Hackathon
 
 - **Event:** Sarvam Year-End Hackathon · Dec 25–30, 2026
-- **Track:** 5 — *Stop Procrastinating*
+- **Resolution:** 05 — *Stop Procrastinating*
+- **Brief:** *Build an agent that gets everyday tasks done for you.*
 - **Built by:** Dhruv Garg ([@dhruvgarg23](https://github.com/dhruvgarg23))
 - **Social:** `#SarvamYearEndHackathon`
