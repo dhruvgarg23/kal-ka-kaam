@@ -1598,7 +1598,7 @@ kbd {
 }
 
 .status-badge.warn::before {
-  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+  background: var(--warn);
 }
 
 .status-badge.snoozed {
@@ -1608,7 +1608,7 @@ kbd {
 }
 
 .status-badge.snoozed::before {
-  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+  background: var(--warn);
 }
 
 /* Structured fact strip */
@@ -3037,6 +3037,11 @@ kbd {
   --sidebar-ink: #f4ece4;
   --sidebar-muted: #b7a698;
   --sidebar-line: rgba(255, 255, 255, 0.09);
+  --z-composer: 15;
+  --z-topbar: 20;
+  --z-overlay: 40;
+  --z-sidebar: 50;
+  --z-toast: 60;
 }
 
 html,
@@ -3073,13 +3078,13 @@ body.chat-body.sidebar-open {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 12px 12px;
+  padding: calc(14px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
   background: var(--sidebar-bg);
   color: var(--sidebar-ink);
   border-right: 1px solid rgba(255, 255, 255, 0.06);
   overflow: hidden;
-  z-index: 70;
-  transition: margin-left 260ms var(--ease), transform 260ms var(--ease);
+  z-index: var(--z-sidebar);
+  transition: margin-left 180ms ease-out, transform 180ms ease-out;
 }
 
 .app-shell.sidebar-collapsed .sidebar {
@@ -3135,7 +3140,7 @@ body.chat-body.sidebar-open {
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 140ms var(--ease), border-color 140ms var(--ease);
+  transition: background 140ms ease-out, border-color 140ms ease-out;
 }
 
 .new-chat-btn svg {
@@ -3151,7 +3156,6 @@ body.chat-body.sidebar-open {
   padding: 8px 8px 2px;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--sidebar-muted);
 }
@@ -3190,7 +3194,7 @@ body.chat-body.sidebar-open {
   color: var(--sidebar-ink);
   text-align: left;
   cursor: pointer;
-  transition: background 140ms var(--ease), border-color 140ms var(--ease);
+  transition: background 140ms ease-out, border-color 140ms ease-out;
 }
 
 .sidebar .recent-item:hover {
@@ -3295,9 +3299,8 @@ body.chat-body.sidebar-open {
 .sidebar-overlay {
   position: fixed;
   inset: 0;
-  z-index: 65;
-  background: rgba(15, 10, 7, 0.5);
-  backdrop-filter: blur(2px);
+  z-index: var(--z-overlay);
+  background: rgba(15, 10, 7, 0.55);
 }
 
 /* ---------- Main chat column ---------- */
@@ -3314,16 +3317,15 @@ body.chat-body.sidebar-open {
 
 .chat-topbar {
   flex: none;
-  height: 56px;
+  height: calc(56px + env(safe-area-inset-top));
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 18px;
+  padding: env(safe-area-inset-top) 18px 0;
   border-bottom: 1px solid #ece5dd;
-  background: rgba(250, 248, 245, 0.92);
-  backdrop-filter: blur(10px);
-  z-index: 20;
+  background: var(--chat-bg);
+  z-index: var(--z-topbar);
 }
 
 .topbar-left {
@@ -3437,7 +3439,6 @@ body.chat-body.sidebar-open {
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scroll-behavior: smooth;
   scrollbar-width: thin;
   scrollbar-color: #d8cdc2 transparent;
 }
@@ -3481,7 +3482,7 @@ body.chat-body.sidebar-open {
   height: 60px;
   margin-bottom: 16px;
   border-radius: 18px;
-  background: linear-gradient(145deg, #2c1d16, #4a2c1e);
+  background: var(--espresso);
   color: #fff;
   font-size: 25px;
   font-weight: 800;
@@ -3513,7 +3514,7 @@ body.chat-body.sidebar-open {
   font-size: clamp(30px, 4.2vw, 42px);
   font-weight: 800;
   line-height: 1.08;
-  letter-spacing: -0.035em;
+  text-wrap: balance;
   color: var(--ink);
 }
 
@@ -3523,6 +3524,7 @@ body.chat-body.sidebar-open {
   font-size: 15px;
   line-height: 1.6;
   max-width: 56ch;
+  text-wrap: pretty;
 }
 
 .welcome .samples-section {
@@ -3557,13 +3559,13 @@ body.chat-body.sidebar-open {
   border-radius: 16px;
   background: #fff;
   box-shadow: 0 1px 2px rgba(31, 22, 18, 0.04);
+  transition: border-color 150ms ease-out, box-shadow 150ms ease-out, background 150ms ease-out;
 }
 
 .welcome .chip-sample:hover:not(:disabled) {
   border-color: var(--accent-border);
   background: #fffdfb;
   box-shadow: 0 10px 24px -16px rgba(44, 29, 22, 0.28);
-  transform: translateY(-2px);
 }
 
 .welcome .chip-icon {
@@ -3639,7 +3641,6 @@ body.chat-body.sidebar-open {
 .user-attachment-label {
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -3674,7 +3675,7 @@ body.chat-body.sidebar-open {
   height: 30px;
   margin-top: 1px;
   border-radius: 10px;
-  background: linear-gradient(145deg, #2c1d16, #4a2c1e);
+  background: var(--espresso);
   color: #fff;
   font-size: 14px;
   font-weight: 800;
@@ -3691,7 +3692,6 @@ body.chat-body.sidebar-open {
   font-size: 12.5px;
   font-weight: 700;
   color: var(--ink-secondary);
-  letter-spacing: 0.01em;
 }
 
 .assistant-body {
@@ -3721,28 +3721,15 @@ body.chat-body.sidebar-open {
   height: 5px;
   border-radius: 50%;
   background: var(--accent);
-  animation: thinking-bounce 1.1s infinite ease-in-out;
+  opacity: 0.35;
 }
 
 .thinking-dots span:nth-child(2) {
-  animation-delay: 0.15s;
+  opacity: 0.65;
 }
 
 .thinking-dots span:nth-child(3) {
-  animation-delay: 0.3s;
-}
-
-@keyframes thinking-bounce {
-  0%,
-  80%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.35;
-  }
-  40% {
-    transform: translateY(-3px);
-    opacity: 1;
-  }
+  opacity: 1;
 }
 
 .assistant-body .progress {
@@ -3777,6 +3764,7 @@ body.chat-body.sidebar-open {
   border-radius: 0;
   box-shadow: none;
   overflow: visible;
+  animation: none;
 }
 
 .assistant-body .task-card.is-done {
@@ -3792,7 +3780,7 @@ body.chat-body.sidebar-open {
 .assistant-body .task-head h2 {
   font-size: 22px;
   font-weight: 800;
-  letter-spacing: -0.025em;
+  text-wrap: balance;
 }
 
 .assistant-body .meta-grid {
@@ -3832,14 +3820,23 @@ body.chat-body.sidebar-open {
   background: #fff;
 }
 
+.assistant-body .why {
+  text-wrap: pretty;
+}
+
+.assistant-body .nudge-error {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
 /* ---------- Composer dock ---------- */
 
 .composer-dock {
   flex: none;
   position: relative;
-  z-index: 15;
+  z-index: var(--z-composer);
   padding: 8px 24px calc(12px + env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, rgba(250, 248, 245, 0) 0%, var(--chat-bg) 26%);
+  background: var(--chat-bg);
 }
 
 .composer-inner {
@@ -3983,8 +3980,9 @@ body.chat-body.sidebar-open {
 }
 
 .reminder-toast {
-  top: 68px;
+  top: calc(68px + env(safe-area-inset-top));
   bottom: auto;
+  z-index: var(--z-toast);
 }
 
 /* ---------- Responsive chat shell ---------- */
@@ -4010,8 +4008,8 @@ body.chat-body.sidebar-open {
   }
 
   .chat-topbar {
-    height: 54px;
-    padding: 0 12px;
+    height: calc(54px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 12px 0;
   }
 
   .topbar-sub {
@@ -4139,7 +4137,7 @@ body.chat-body.sidebar-open {
   }
 
   .reminder-toast {
-    top: 62px;
+    top: calc(62px + env(safe-area-inset-top));
   }
 }
 
@@ -4203,12 +4201,6 @@ body.chat-body.sidebar-open {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .thinking-dots span {
-    animation: none !important;
-  }
-}
-
 /* ---------- Voice Agents outbound call panel ---------- */
 
 .call-panel {
@@ -4237,6 +4229,7 @@ body.chat-body.sidebar-open {
   font-size: 12.5px;
   color: var(--muted);
   line-height: 1.45;
+  text-wrap: pretty;
 }
 
 .call-unavailable {
@@ -4255,7 +4248,6 @@ body.chat-body.sidebar-open {
 .call-phone-label {
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -4312,7 +4304,6 @@ body.chat-body.sidebar-open {
 .call-history-title {
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -4431,7 +4422,6 @@ body.chat-body.sidebar-open {
 .call-turn-role {
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--muted);
 }

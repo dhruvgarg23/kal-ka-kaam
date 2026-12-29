@@ -391,8 +391,7 @@ function setMode(mode, { focus = false } = {}) {
   state.mode = mode;
   for (const tab of document.querySelectorAll('.mode-tab')) {
     const selected = tab.dataset.mode === mode;
-    tab.setAttribute('aria-selected', selected ? 'true' : 'false');
-    tab.tabIndex = selected ? 0 : -1;
+    tab.setAttribute('aria-pressed', selected ? 'true' : 'false');
     tab.classList.toggle('is-active', selected);
     if (selected && focus) tab.focus();
   }
@@ -403,26 +402,11 @@ function setMode(mode, { focus = false } = {}) {
 }
 
 function bindModeTabs() {
-  const tabs = Array.from(document.querySelectorAll('.mode-tab'));
-  for (const tab of tabs) {
+  for (const tab of document.querySelectorAll('.mode-tab')) {
     tab.addEventListener('click', () => {
       if (state.busy) return;
       if (tab.dataset.mode !== state.mode) showError('');
       setMode(tab.dataset.mode);
-    });
-    tab.addEventListener('keydown', (event) => {
-      if (state.busy) return;
-      const key = event.key;
-      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(key)) return;
-      const current = tabs.indexOf(tab);
-      let next = current;
-      if (key === 'ArrowRight') next = (current + 1) % tabs.length;
-      else if (key === 'ArrowLeft') next = (current - 1 + tabs.length) % tabs.length;
-      else if (key === 'Home') next = 0;
-      else if (key === 'End') next = tabs.length - 1;
-      event.preventDefault();
-      if (tabs[next].dataset.mode !== state.mode) showError('');
-      setMode(tabs[next].dataset.mode, { focus: true });
     });
   }
 }
@@ -1267,7 +1251,7 @@ function revealStage(target, { ifNeeded = false } = {}) {
     if (rect.top >= view.top && rect.bottom <= view.bottom - 120) return;
   }
   requestAnimationFrame(() => {
-    target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+    target.scrollIntoView({ behavior: 'auto', block: 'nearest' });
   });
 }
 
@@ -1285,18 +1269,16 @@ function closeStream() {
 
 // ---------- Chat shell ----------
 
-function scrollChatToTop(smooth = true) {
+function scrollChatToTop() {
   const scroller = $('chat-scroll');
   if (!scroller) return;
-  const behavior = smooth && !prefersReducedMotion() ? 'smooth' : 'auto';
-  requestAnimationFrame(() => scroller.scrollTo({ top: 0, behavior }));
+  requestAnimationFrame(() => scroller.scrollTo({ top: 0, behavior: 'auto' }));
 }
 
-function scrollChatToBottom(smooth = true) {
+function scrollChatToBottom() {
   const scroller = $('chat-scroll');
   if (!scroller) return;
-  const behavior = smooth && !prefersReducedMotion() ? 'smooth' : 'auto';
-  requestAnimationFrame(() => scroller.scrollTo({ top: scroller.scrollHeight, behavior }));
+  requestAnimationFrame(() => scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' }));
 }
 
 function setTopbarTitle(text) {
@@ -2094,6 +2076,7 @@ function buildNudgePanel(detail, task) {
   const nudgeLang = nudgeLanguageFor(task);
   const latest = [...nudges].reverse().find((n) => normalizeLang(n.language) === nudgeLang);
   const controls = [];
+  const nudgeError = h('p', { class: 'inline-error nudge-error', role: 'alert', hidden: true });
   if (latest) {
     const audioUrl = `/api/nudges/${encodeURIComponent(latest.id)}/audio`;
     controls.push(
@@ -2141,7 +2124,8 @@ function buildNudgePanel(detail, task) {
         } catch (err) {
           btn.disabled = false;
           btn.textContent = tr('btnNudgeMe');
-          showError(err && err.status === 503 ? tr('nudgeUnavailable') : friendlyError(err));
+          nudgeError.textContent = err && err.status === 503 ? tr('nudgeUnavailable') : friendlyError(err);
+          nudgeError.hidden = false;
         }
       },
     });
@@ -2157,6 +2141,7 @@ function buildNudgePanel(detail, task) {
       h('span', { class: 'nudge-hint', text: tr('nudgeHint') }),
     ),
     h('div', { class: 'nudge-control' }, ...controls),
+    nudgeError,
     latest ? buildDubPanel(detail, task, latest) : null,
   );
 }

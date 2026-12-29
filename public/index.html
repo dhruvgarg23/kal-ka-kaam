@@ -176,16 +176,14 @@
             >
               <form id="capture-form" novalidate>
                 <div class="composer-bar">
-                  <div class="mode-tabs" role="tablist" aria-label="How do you want to add your chore?">
+                  <div class="mode-tabs" role="group" aria-label="How do you want to add your chore?">
                     <button
                       type="button"
                       class="mode-tab is-active"
                       id="tab-text"
-                      role="tab"
-                      aria-selected="true"
+                      aria-pressed="true"
                       aria-controls="panel-text"
                       data-mode="text"
-                      tabindex="0"
                     >
                       <svg class="tab-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16v4z M13.5 6.5l4 4" /></svg>
                       <span data-i18n="tabType">Type</span>
@@ -194,11 +192,9 @@
                       type="button"
                       class="mode-tab"
                       id="tab-file"
-                      role="tab"
-                      aria-selected="false"
+                      aria-pressed="false"
                       aria-controls="panel-file"
                       data-mode="file"
-                      tabindex="-1"
                     >
                       <svg class="tab-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v14H4z M4 16l4.5-4.5 4 4 2.5-2.5L20 18 M9 9.5h.01" /></svg>
                       <span data-i18n="tabFile">Photo / PDF</span>
@@ -207,11 +203,9 @@
                       type="button"
                       class="mode-tab"
                       id="tab-voice"
-                      role="tab"
-                      aria-selected="false"
+                      aria-pressed="false"
                       aria-controls="panel-voice"
                       data-mode="voice"
-                      tabindex="-1"
                     >
                       <svg class="tab-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v3 M8 21h8" /></svg>
                       <span data-i18n="tabVoice">Voice</span>
@@ -221,7 +215,7 @@
                 </div>
 
                 <!-- Type -->
-                <div class="mode-panel" id="panel-text" role="tabpanel" aria-labelledby="tab-text" data-panel="text">
+                <div class="mode-panel" id="panel-text" role="region" aria-labelledby="tab-text" data-panel="text">
                   <label class="sr-only" for="input-text">Your task</label>
                   <textarea
                     id="input-text"
@@ -242,7 +236,7 @@
                 </div>
 
                 <!-- Photo / PDF -->
-                <div class="mode-panel" id="panel-file" role="tabpanel" aria-labelledby="tab-file" data-panel="file" hidden>
+                <div class="mode-panel" id="panel-file" role="region" aria-labelledby="tab-file" data-panel="file" hidden>
                   <label class="dropzone" id="dropzone" for="file-input">
                     <input
                       type="file"
@@ -279,7 +273,7 @@
                 </div>
 
                 <!-- Voice note -->
-                <div class="mode-panel" id="panel-voice" role="tabpanel" aria-labelledby="tab-voice" data-panel="voice" hidden>
+                <div class="mode-panel" id="panel-voice" role="region" aria-labelledby="tab-voice" data-panel="voice" hidden>
                   <div class="recorder" id="recorder">
                     <div class="recorder-row" id="recorder-row">
                       <button type="button" class="rec-btn" id="record-btn" aria-pressed="false">

@@ -168,8 +168,9 @@ test('ReminderHub subscribes, publishes and unsubscribes per workspace', () => {
 
 test('snooze, confirm_done and PATCH keep reminders consistent over HTTP', async () => {
   const store = new Store(':memory:');
+  const futureDeadline = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
   const sarvam = fakeChat([
-    JSON.stringify(basePlan({ language: 'en-IN', deadline_iso: '2027-01-05T18:00:00+05:30' })),
+    JSON.stringify(basePlan({ language: 'en-IN', deadline_iso: futureDeadline })),
   ]);
   const app = await buildApp({ store, config, sarvam, speech: fakeSpeech(), vision: fakeVision() });
   try {
